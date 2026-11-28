@@ -9,6 +9,7 @@
 // 아직 안 연 지점은 회색. 좌표는 건물 실내 기준(입구가 +Z 쪽 앞면 z = d/2), 부딪힘·입구 자리는 그대로입니다.
 import * as THREE from 'three'
 import { PYLON } from './worldLogic'
+import { ROOF_SIGN_LIFT } from './roofLogic'
 import type { FacadeStyle } from './worldLogic'
 import { MAT, colorMat, pictureMat, plantMat } from './worldMaterials'
 import { mirrorGlassMat } from './mirrorGlass'
@@ -333,12 +334,12 @@ function SquareSigns({ w, floorH, floorSlugs }: { w: number; floorH: number; flo
   ]
   return (
     <>
-      {/* 옥상 간판: 철제 틀 위에 입체 글자 */}
+      {/* 옥상 간판: 철제 틀 위에 입체 글자. 지붕 비탈(#614)에 가리지 않게 조금 올리고 기둥을 그만큼 늘림 */}
       {[-signW * 0.38, signW * 0.38].map((x) => (
-        <B key={x} p={[x, top + 0.55, -0.4]} s={[0.08, 1.1, 0.08]} m={iron} />
+        <B key={x} p={[x, top + (1.1 + ROOF_SIGN_LIFT) / 2, -0.4]} s={[0.08, 1.1 + ROOF_SIGN_LIFT, 0.08]} m={iron} />
       ))}
-      <B p={[0, top + 0.35, -0.4]} s={[signW * 0.85, 0.06, 0.06]} m={iron} />
-      <Letters lines={SQUARE_NAME} face="#f7f3ea" side="#8f8a80" x={0} y={top + 0.75} z={-0.33} w={signW} />
+      <B p={[0, top + 0.35 + ROOF_SIGN_LIFT, -0.4]} s={[signW * 0.85, 0.06, 0.06]} m={iron} />
+      <Letters lines={SQUARE_NAME} face="#f7f3ea" side="#8f8a80" x={0} y={top + 0.75 + ROOF_SIGN_LIFT} z={-0.33} w={signW} />
       {/* 층별 안내판: 건물 앞 왼쪽 모서리 바깥 */}
       <group position={[-w / 2 - PYLON.x - PYLON.w / 2, 0, PYLON.front]}>
         <B p={[0, PYLON.h / 2, 0]} s={[PYLON.w, PYLON.h, PYLON.d]} m={colorMat('#2a2d31')} />
