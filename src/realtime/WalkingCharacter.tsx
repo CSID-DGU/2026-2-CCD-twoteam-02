@@ -16,6 +16,8 @@
 // 걷기 판단과 몸 방향은 walkLogic.ts 참고. (#122)
 // 서서 감정표현을 하면(emote) 같은 동작을 재생하고, 걷기 시작하면 멈춥니다. (#162)
 // 점프 번호(jump)가 바뀌면 받은 순간부터 한 번 폴짝 뜁니다. (높이는 jumpLogic.ts, 보낸 사람 화면과 같은 포물선)
+// 1인칭 내 카메라가 이 사람 몸 안에 들어가면(같은 자리에 접속 등) 몸을 그리지 않습니다. 몸은 바깥 면만 그려 안에서 안 보이지만
+// 머리카락은 양면이라 가발만 떠 보였기 때문입니다. 이름표·표시등(children)은 그대로 둬서 누가 겹쳤는지는 보입니다.
 import { useEffect, useMemo, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { useFrame } from '@react-three/fiber'
@@ -37,6 +39,8 @@ const TURN = 12 // 방향 전환 빠르기 (Player와 같은 값)
 const FADE = 0.15 // 동작 전환 시간(초)
 const PACE_MIN = 0.7 // 걷기 동작 재생 빠르기 범위 (걷기 = 1)
 const PACE_MAX = 2.2
+const HIDE_NEAR = 0.6 // 내 카메라와 이 사람 사이 가로 거리가 이보다 가까우면 몸을 숨김(m)
+const HIDE_EYE_MAX = 2.2 // 카메라가 이보다 낮을 때만 (1인칭 눈높이 1.45 + 점프). 위에서 보기는 높아서 해당 없음
 
 type Props = {
   x: number
@@ -97,11 +101,13 @@ export function WalkingCharacter({ x, z, h, t, model, children, emote, emoteSeq,
     jumpSeen.current = jump ?? 0
   }, [jump])
 
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     const g = ref.current
     const b = body.current
     if (!g || !b) return
     const p = g.position
+    // 1인칭 카메라가 몸 안에 들어가면 숨김 (위 설명). 지난 프레임 자리로 재도 충분히 가까움
+    b.visible = !(camera.position.y < HIDE_EYE_MAX && Math.hypot(camera.position.x - p.x, camera.position.z - p.z) < HIDE_NEAR)
 
     // 조금 과거를 재생합니다. 그 시각을 사이에 둔 두 표본을 잇습니다.
     const at = sampleAt(buf.current, performance.now() - INTERP_DELAY_MS)
