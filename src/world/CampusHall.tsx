@@ -10,6 +10,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { rotate } from './worldLogic'
 import type { MainGateSpec, PlacedBuilding } from './worldLogic'
+import { HipRoof } from './HipRoof'
 import { HALL_BELTS, PORCH, clockAngles, hallBays, porchColumns } from './hallLogic'
 import { clockFaceTexture, emblemTexture, hallSignTexture, schoolNameTexture } from './campusSigns'
 import { hallGlassMat } from './hallGlass'
@@ -198,8 +199,8 @@ function hallWalls(w: number, d: number, doorX: number, doorW: number, ends: num
   return { stone: mergeGeometries(stone)!, panes: mergeGeometries(panes)!, bars: mergeGeometries(bars)!, trim: mergeGeometries(trim)! }
 }
 
-// 맨 위 유리층 + 금속 처마 (벽돌 상자 위)
-function GlassTop({ w, d }: { w: number; d: number }) {
+// 맨 위 유리층 + 금속 처마 (벽돌 상자 위) + 처마 위 낮은 모임지붕(#614: 위에서 보기·미니맵에서 지붕으로 보이게)
+function GlassTop({ w, d, roof }: { w: number; d: number; roof: string }) {
   const A = TOP
   return (
     <group position-y={H}>
@@ -215,6 +216,7 @@ function GlassTop({ w, d }: { w: number; d: number }) {
       <mesh position-y={A.h - 0.02} material={colorMat(EAVE_DARK)}>
         <boxGeometry args={[w + A.eave * 2 - 0.1, 0.04, d + A.eave * 2 - 0.1]} />
       </mesh>
+      <HipRoof w={w + A.eave * 2} d={d + A.eave * 2} y={A.h + A.eaveT} color={roof} />
     </group>
   )
 }
@@ -236,7 +238,7 @@ export function CampusHall({ b, open, near }: { b: PlacedBuilding; open: boolean
       <mesh geometry={walls.panes} material={hallGlassMat()} />
       <mesh geometry={walls.bars} material={barMat()} />
       <mesh geometry={walls.trim} material={smoothMat()} />
-      <GlassTop w={w} d={d} />
+      <GlassTop w={w} d={d} roof={b.spec.roof} />
       {/* 입구: 돌 그늘색 테두리 + 청동 문 + 현관 윗돌의 이름판 */}
       <mesh position={[doorX, (DOOR.h + DOOR.frame) / 2, d / 2 + 0.06]} material={colorMat(FRAME)}>
         <boxGeometry args={[doorW + DOOR.frame * 2, DOOR.h + DOOR.frame, 0.1]} />
