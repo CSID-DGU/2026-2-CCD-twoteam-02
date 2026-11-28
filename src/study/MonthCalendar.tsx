@@ -1,12 +1,12 @@
 // 내 기록 월 달력: 칸마다 날짜와 그날 집중 시간, 많이 한 날일수록 진한 초록. 칸을 누르면 쉬는 날(OFF) 켜기·끄기.
 // 라이브러리 없이 HTML 격자로 그립니다. 계산은 calendarLogic (Node 로 검사).
 import type { CSSProperties } from 'react'
-import { dayKey, formatClock, heatLevel, monthCells } from './calendarLogic'
+import { dayKey, formatClock, monthCells, relativeHeat } from './calendarLogic'
 
 const WEEK = ['월', '화', '수', '목', '금', '토', '일']
-// 칸 색 5단계 (0: 안 함 … 4: 6시간 이상). 어두운 카드(#20232a) 위에서 흰 글자가 읽히는 초록
-const HEAT_COLORS = ['#2a2e36', '#1f4d34', '#2f7a4e', '#3fa566', '#5fd38a']
-const HEAT_LABELS = ['0', '2시간 미만', '4시간 미만', '6시간 미만', '6시간 이상']
+// 칸 색 5단계 (0: 안 함 … 4: 내 기준으로 아주 많이, calendarLogic.relativeHeat).
+// 어두운 카드 위에서는 어두운 초록이 오히려 "진해" 보여서, 같은 초록을 옅게(투명하게) → 선명하게 칠함. 많이 할수록 선명
+const HEAT_COLORS = ['#2a2e36', 'rgba(63,165,102,.22)', 'rgba(63,165,102,.45)', 'rgba(63,165,102,.72)', '#43b06c']
 
 type Props = {
   anchor: Date
@@ -19,6 +19,7 @@ type Props = {
 export function MonthCalendar({ anchor, seconds, rest, today, onToggleRest }: Props) {
   const todayKey = dayKey(today)
   const month = anchor.getMonth() + 1
+  const heat = relativeHeat(seconds) // 진하기: 이달 내가 공부한 날의 가운데 값 기준 (사람마다 다르게)
   return (
     <div>
       <div style={styles.grid}>
@@ -29,7 +30,7 @@ export function MonthCalendar({ anchor, seconds, rest, today, onToggleRest }: Pr
           if (!c.inMonth) return <div key={c.key} style={{ ...styles.cell, ...styles.out }}>{c.day}</div>
           const s = seconds[c.day - 1] ?? 0
           const off = rest.has(c.key)
-          const level = heatLevel(s)
+          const level = heat(s)
           return (
             <button
               key={c.key}
@@ -47,12 +48,6 @@ export function MonthCalendar({ anchor, seconds, rest, today, onToggleRest }: Pr
           )
         })}
       </div>
-      <div style={styles.legend} aria-hidden>
-        {HEAT_COLORS.map((col, i) => (
-          <i key={col} title={HEAT_LABELS[i]} style={{ ...styles.swatch, background: col }} />
-        ))}
-        <span style={{ marginLeft: 4 }}>0 → 6시간+ · 칸을 누르면 쉬는 날(OFF)</span>
-      </div>
     </div>
   )
 }
@@ -67,6 +62,4 @@ const styles: Record<string, CSSProperties> = {
   date: { position: 'absolute', top: 2, left: 4, fontSize: 'clamp(9px, 2.4vw, 12px)', lineHeight: 1.1 }, // 왼쪽 위 (오른쪽 위 OFF 딱지와 안 겹치게)
   time: { marginTop: 8, fontSize: 'clamp(11px, 2.8vw, 14px)', color: '#fff', fontWeight: 700, lineHeight: 1.2 },
   off: { position: 'absolute', top: 2, right: 2, fontSize: 7, fontWeight: 800, letterSpacing: 0.5, padding: '0 3px', borderRadius: 3, background: '#fff', color: '#16181d' },
-  legend: { display: 'flex', alignItems: 'center', gap: 3, marginTop: 8, fontSize: 11, color: '#aab0bb', flexWrap: 'wrap' },
-  swatch: { width: 18, height: 10, borderRadius: 3, display: 'inline-block' },
 }
