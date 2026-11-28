@@ -5,12 +5,12 @@
 //
 //   도착 전 (arrive_at − 걷는 시간 이전)      안 보임
 //   걸어 들어옴 (arrive_at 직전 걷는 시간)     입구(바깥은 자리 뒤)에서 자리까지 걸어옴
-//   공부 (arrive_at ~ until_at)               자리에 앉아 초록불(가끔 십몇 초 노란불, #620). 고개가 천천히 움직이고 눈을 깜빡임
+//   공부 (arrive_at ~ until_at)               자리에 앉아 초록불(가끔 십몇 초 노란불, #620). 고개가 천천히 움직이고 눈을 깜빡이고, 팔도 움직임(botArms)
 //   걸어 나감 (until_at 또는 left_at 부터)    자리에서 입구로 걸어 나감
 //   그 뒤                                      안 보임 (쉬는 중이거나 나감)
 //
 // 시각은 서버 시각 기준이라, 읽을 때 받은 서버 시각과 내 시계의 차이(offset)를 더해 씁니다.
-import type { PresenceState } from '../realtime/participants'
+import type { ArmVector, PresenceState } from '../realtime/participants'
 import type { Spot } from '../space/layout'
 
 export const BOT_POLL_MS = 15_000 // 봇 현황을 다시 읽는 간격. 도착 45초 전에 자리를 잡으므로(0075) 걸어 들어오는 모습을 놓치지 않음
@@ -122,6 +122,47 @@ export function botHolding(id: string, nowMs: number): boolean {
   return (nowMs + Math.floor(phase * period)) % period < hold
 }
 
+// 팔 (#620): 사람은 웹캠으로 잰 팔 방향을 보내는데 봇은 없어서 늘 팔을 내리고 있었음.
+// 팔 막대 방향(캐릭터 기준 단위 벡터, 아래가 (0,-1,0), 앞(책상 쪽)이 +z, 캐릭터 왼쪽이 +x)을 시각으로 계산해 보냄.
+//   평소: 두 팔을 책상에 올리고, 오른손은 글씨 쓰듯 조금씩 움직임
+//   가끔(봇마다 3~8분에 한 번, 15~40초): 턱 괴기(왼손 또는 오른손), 기지개(몇 초), 손 무릎에 내리기
+const DESK_LEFT: ArmVector = [0.25, -0.45, 0.86] // 책상 위 (팔을 앞으로 뻗어 살짝 안쪽)
+const DESK_RIGHT: ArmVector = [-0.25, -0.45, 0.86]
+const CHIN_LEFT: ArmVector = [-0.5, 0.4, 0.77] // 턱 괴기: 손이 턱 앞으로 오게 안쪽·위·앞 (캐릭터에 입혀 보고 맞춘 값)
+const CHIN_RIGHT: ArmVector = [0.5, 0.4, 0.77]
+const STRETCH_LEFT: ArmVector = [0.15, 1, 0.05] // 기지개: 위로
+const STRETCH_RIGHT: ArmVector = [-0.15, 1, 0.05]
+const LAP: ArmVector = [0, -0.85, 0.55] // 손 무릎에
+const ACT_EVERY_MIN = 3 * 60_000 // 동작 사이 간격: 3~8분
+const ACT_EVERY_SPAN = 5 * 60_000
+const ACT_MIN = 15_000 // 동작 길이: 15~40초 (기지개는 그중 앞 6초만)
+const ACT_SPAN = 25_000
+const STRETCH_MS = 6_000
+type ArmAct = 'chinLeft' | 'chinRight' | 'stretch' | 'lap'
+const ARM_ACTS: ArmAct[] = ['chinLeft', 'chinRight', 'chinRight', 'stretch', 'lap'] // 턱 괴기를 조금 더 자주
+
+const r2v = (v: ArmVector): ArmVector => [r2(v[0]), r2(v[1]), r2(v[2])]
+
+// 지금 팔 방향 [캐릭터 왼팔, 오른팔]. 같은 봇이면 누구 화면에서나 같은 동작 (팔은 화면이 천천히 따라가며 부드럽게 바뀜)
+export function botArms(id: string, nowMs: number): [ArmVector, ArmVector] {
+  const [every, length, phase, w1, w2] = traits(id, 14).slice(9)
+  const period = ACT_EVERY_MIN + Math.floor(every * ACT_EVERY_SPAN)
+  const slot = Math.floor((nowMs + phase * period) / period) // 몇 번째 간격인지 (간격마다 다른 동작)
+  const into = (nowMs + phase * period) % period
+  const act = ARM_ACTS[hashString(`${id}:${slot}`) % ARM_ACTS.length]
+  const len = act === 'stretch' ? STRETCH_MS : ACT_MIN + Math.floor(length * ACT_SPAN)
+  if (into < len) {
+    if (act === 'chinLeft') return [r2v(CHIN_LEFT), r2v(DESK_RIGHT)]
+    if (act === 'chinRight') return [r2v(DESK_LEFT), r2v(CHIN_RIGHT)]
+    if (act === 'stretch') return [r2v(STRETCH_LEFT), r2v(STRETCH_RIGHT)]
+    return [r2v(LAP), r2v(LAP)]
+  }
+  // 글씨 쓰기: 오른손이 좌우·앞뒤로 조금씩 (봇마다 빠르기 다름)
+  const t = nowMs / 1000
+  const write: ArmVector = [DESK_RIGHT[0] + 0.07 * Math.sin(t * (1.6 + w1) + w2 * 6), DESK_RIGHT[1] + 0.04 * Math.sin(t * (2.3 + w2)), DESK_RIGHT[2]]
+  return [r2v(DESK_LEFT), r2v(write)]
+}
+
 export type P2 = { x: number; z: number }
 
 // 자리 뒤(앉아서 보는 방향의 반대쪽)로 dist 만큼 간 자리
@@ -178,7 +219,7 @@ export function botPresenceState(row: BotRow, spot: Spot, exit: P2 | null, serve
   const toArrive = row.arriveAt - serverNow
   if (toArrive > walkMs) return null // 아직 안 옴
   if (toArrive > 0) return walking(1 - toArrive / walkMs, true)
-  return { userId: row.id, x: r2(spot.x), z: r2(spot.z), h: r2(spot.rot), seat: spot.no, status: botHolding(row.id, serverNow) ? 'hold' : 'focus', head: botHead(row.id, serverNow), eyes: botBlinking(row.id, serverNow) }
+  return { userId: row.id, x: r2(spot.x), z: r2(spot.z), h: r2(spot.rot), seat: spot.no, status: botHolding(row.id, serverNow) ? 'hold' : 'focus', head: botHead(row.id, serverNow), eyes: botBlinking(row.id, serverNow), arms: botArms(row.id, serverNow) }
 }
 
 // 접속 목록에 넣을 때: 공부·휴식 중이면 접속 중, 공부는 자리에 도착한 뒤부터
