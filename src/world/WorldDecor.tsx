@@ -11,6 +11,7 @@ import { LABEL_PX, labelTexture } from '../space/labelTexture'
 import { BENCH, ROOF_T, STORY_H, facingAngle, fenceSegments, gravelStrips, roofFloorOf, rotate, storiesOf } from './worldLogic'
 import type { PlacedBuilding, PlazaLayout, Point } from './worldLogic'
 import { MAT, applyGroundTextures, applyLawnTextures, brickWallMat, colorMat, lawnMat, litWindowMat, roofMat } from './worldMaterials'
+import { HipRoof } from './HipRoof'
 import { TILE, tiledPlane } from './worldTextures'
 import { Facade } from './Facades'
 import { mirrorGlassMat } from './mirrorGlass'
@@ -146,6 +147,8 @@ function BoxBuilding({ b, open, near, deck = true }: BuildingProps) {
         <mesh position-y={height + ROOF.t / 2} material={roof}>
           <boxGeometry args={[w + ROOF.overhang * 2, ROOF.t, d + ROOF.overhang * 2]} />
         </mesh>
+        {/* 루프탑이 없는 건물: 낮은 모임지붕 (위에서 보기·미니맵에서 무늬 없는 어두운 네모로 보이지 않게, #614) */}
+        {!roofFloor && <HipRoof w={w + ROOF.overhang * 2} d={d + ROOF.overhang * 2} y={height + ROOF.t} color={b.spec.roof} />}
         {stories.map((f, level) =>
           windows.map(([x, z, rot], i) =>
             facade && i < 2 && (level === 0 || facade === 'classic' || facade === 'garden') ? null : ( // 파사드가 있으면 1층 앞 창은 파사드가 그림 (별다방은 2층 띠 창도, 캠리 스퀘어는 층마다 앞면)
