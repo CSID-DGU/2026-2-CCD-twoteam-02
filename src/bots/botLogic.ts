@@ -5,7 +5,7 @@
 //
 //   도착 전 (arrive_at − 걷는 시간 이전)      안 보임
 //   걸어 들어옴 (arrive_at 직전 걷는 시간)     입구(바깥은 자리 뒤)에서 자리까지 걸어옴
-//   공부 (arrive_at ~ until_at)               자리에 앉아 초록불. 고개가 천천히 움직이고 눈을 깜빡임
+//   공부 (arrive_at ~ until_at)               자리에 앉아 초록불(가끔 십몇 초 노란불, #620). 고개가 천천히 움직이고 눈을 깜빡임
 //   걸어 나감 (until_at 또는 left_at 부터)    자리에서 입구로 걸어 나감
 //   그 뒤                                      안 보임 (쉬는 중이거나 나감)
 //
@@ -20,6 +20,11 @@ export const WALK_AWAY = 5 // 바깥에서 자리 뒤로 걸어가는 거리(m)
 const STAND_BACK = 0.8 // 일어나서 먼저 의자 뒤로 물러서는 거리(m)
 const MAX_WALK_MS = 15_000 // 걷는 시간 상한 (입구가 아주 멀어도)
 const BLINK_MS = 150 // 눈 깜빡임 한 번의 길이
+// 가끔 노란불 (#620): 사람도 공부하다 잠깐 고개를 돌리거나 휴대폰을 보면 노란불이 됨. 봇마다 다른 간격·길이
+const HOLD_EVERY_MIN = 5 * 60_000 // 노란불 사이 간격: 5~14분
+const HOLD_EVERY_SPAN = 9 * 60_000
+const HOLD_MIN = 8_000 // 노란불 한 번의 길이: 8~25초
+const HOLD_SPAN = 17_000
 
 export type BotState = 'studying' | 'break' | 'off'
 
@@ -109,6 +114,14 @@ export function botBlinking(id: string, nowMs: number): boolean {
   return (nowMs + Math.floor(phase * every)) % every < BLINK_MS
 }
 
+// 지금 노란불인지. 간격마다 한 번, 그 간격의 앞부분 HOLD 만큼. 같은 봇이면 누구 화면에서나 같은 때
+export function botHolding(id: string, nowMs: number): boolean {
+  const [every, length, phase] = traits(id, 9).slice(6)
+  const period = HOLD_EVERY_MIN + Math.floor(every * HOLD_EVERY_SPAN)
+  const hold = HOLD_MIN + Math.floor(length * HOLD_SPAN)
+  return (nowMs + Math.floor(phase * period)) % period < hold
+}
+
 export type P2 = { x: number; z: number }
 
 // 자리 뒤(앉아서 보는 방향의 반대쪽)로 dist 만큼 간 자리
@@ -165,7 +178,7 @@ export function botPresenceState(row: BotRow, spot: Spot, exit: P2 | null, serve
   const toArrive = row.arriveAt - serverNow
   if (toArrive > walkMs) return null // 아직 안 옴
   if (toArrive > 0) return walking(1 - toArrive / walkMs, true)
-  return { userId: row.id, x: r2(spot.x), z: r2(spot.z), h: r2(spot.rot), seat: spot.no, status: 'focus', head: botHead(row.id, serverNow), eyes: botBlinking(row.id, serverNow) }
+  return { userId: row.id, x: r2(spot.x), z: r2(spot.z), h: r2(spot.rot), seat: spot.no, status: botHolding(row.id, serverNow) ? 'hold' : 'focus', head: botHead(row.id, serverNow), eyes: botBlinking(row.id, serverNow) }
 }
 
 // 접속 목록에 넣을 때: 공부·휴식 중이면 접속 중, 공부는 자리에 도착한 뒤부터
