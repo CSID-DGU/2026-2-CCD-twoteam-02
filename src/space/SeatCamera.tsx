@@ -7,7 +7,7 @@ import { Euler, MathUtils, Matrix4, Quaternion, Raycaster, Vector3 } from "three
 import type { InstancedMesh, Mesh, Object3D, PerspectiveCamera as PerspectiveCameraImpl } from "three";
 import type { Box, Spot } from "./layout";
 import { getKeymap } from "../menu/keymap";
-import { fitInRoom, orbitPosition, orbitTarget } from "./seatViewLogic";
+import { THIRD_PERSON, fitInRoom, orbitPosition, orbitTarget, wrapAngle } from "./seatViewLogic";
 import { cycleSeatView, useSeatView } from "./useSeatView";
 
 const EYE_HEIGHT = 1.1; // 앉았을 때 눈높이
@@ -16,7 +16,7 @@ const TRANSITION = 0.8; // 2D → 3D 전환 시간(초). 목표는 1초 이내�
 const START_HEIGHT = 7; // 전환을 시작하는 카메라 높이
 const START_BACK = 3; // 전환을 시작할 때 자리 뒤로 물러난 거리
 const SEAT_HEIGHT = 0.74; // 책상 높이
-const LOOK_LIMIT = Math.PI / 3; // 좌우로 60도씩, 합쳐서 120도까지 둘러볼 수 있습니다.
+const LOOK_LIMIT = Math.PI / 3; // 1인칭은 좌우로 60도씩, 합쳐서 120도까지 둘러볼 수 있습니다. 3인칭은 한 바퀴(360도) 끝없이 돔
 const PITCH_UP = MathUtils.degToRad(15); // 앉아서 위로 볼 수 있는 각도
 const PITCH_DOWN = MathUtils.degToRad(30); // 아래로 볼 수 있는 각도 (책상을 내려다보기 좋게 더 넓게)
 const LOOK_SPEED = 0.005; // 마우스를 1픽셀 끌 때 도는 각도(라디안)
@@ -43,7 +43,7 @@ const LIE_LOOK_UP = 0.6; // 누운 각도에 곱해 정면 시선을 위로 드�
 
 // 3D 좌석 모드: 앉은 자리에서 책상 쪽을 바라보는 1인칭 카메라.
 // 자리 뒤쪽 위에서 시작해 눈높이로 내려앉으며 전환합니다.
-// WASD·방향키나 마우스 끌기로 좌우 120도, 위 15도·아래 30도 범위에서 둘러봅니다. (#73)
+// WASD·방향키나 마우스 끌기로 좌우 120도, 위 15도·아래 30도 범위에서 둘러봅니다. (#73) 3인칭은 좌우로 한 바퀴 다 돌아 앞모습도 봄
 // Space(설정에서 바꿈)를 누르면 RECENTER_SEC 동안 천천히 책상 정면으로 돌아옵니다. 그사이 둘러보면 멈춥니다. (#112)
 // 앉아 있을 때는 몸이 움직이지 않으니 WASD 를 시점에 씁니다. 마우스는 잠그지 않습니다(타이머 버튼 등을 눌러야 해서).
 // 3인칭에서는 같은 끌기·WASD 로 내 머리 둘레를 돌고, 벽(walls) 밖으로 나가면 벽 앞까지 당깁니다.
@@ -64,7 +64,11 @@ export function SeatCamera({ spot, onArrive, paused, walls = [] }: { spot: Spot;
   }, [paused, walls]);
   const view = useSeatView();
   const viewRef = useRef(view);
-  // 시점을 바꾸면 둘러본 각도를 정면으로 돌립니다. 새 시점이 처음 정한 구도로 보이게
+  // 좌우로 돌린 각도 더하기: 1인칭은 좌우 60도까지, 3인칭은 끝없이 돌되 -180~180도로 감아 둠(정면 보기가 가까운 쪽으로 돌아오게)
+  const turnBy = (d: number) => {
+    yaw.current = viewRef.current === "first" ? MathUtils.clamp(yaw.current + d, -LOOK_LIMIT, LOOK_LIMIT) : wrapAngle(yaw.current + d);
+  };
+  // 시점을 바꾸면 둘러본 각도를 정면으로 돌립니다. 새 시점이 처음 정한 구도로 보이게 (3인칭에서 앞을 보다 1인칭으로 바꿔도 정면)
   useEffect(() => {
     viewRef.current = view;
     yaw.current = 0;
@@ -121,7 +125,7 @@ export function SeatCamera({ spot, onArrive, paused, walls = [] }: { spot: Spot;
     const move = (e: PointerEvent) => {
       if (!dragging) return;
       recenter.current = null; // 끌어서 둘러보면 정면으로 돌아오기를 멈춤
-      yaw.current = MathUtils.clamp(yaw.current + e.movementX * LOOK_SPEED, -LOOK_LIMIT, LOOK_LIMIT);
+      turnBy(e.movementX * LOOK_SPEED);
       pitch.current = MathUtils.clamp(pitch.current + e.movementY * LOOK_SPEED, -PITCH_DOWN, PITCH_UP);
     };
     const up = () => {
@@ -181,7 +185,7 @@ export function SeatCamera({ spot, onArrive, paused, walls = [] }: { spot: Spot;
       const turn = +(k.has("KeyA") || k.has("ArrowLeft")) - +(k.has("KeyD") || k.has("ArrowRight")); // 왼쪽 +
       const tilt = +(k.has("KeyW") || k.has("ArrowUp")) - +(k.has("KeyS") || k.has("ArrowDown")); // 위 +
       if (turn || tilt) recenter.current = null; // 키로 둘러보면 정면으로 돌아오기를 멈춤
-      yaw.current = MathUtils.clamp(yaw.current + turn * KEY_LOOK_SPEED * dt, -LOOK_LIMIT, LOOK_LIMIT);
+      turnBy(turn * KEY_LOOK_SPEED * dt);
       pitch.current = MathUtils.clamp(pitch.current + tilt * KEY_LOOK_SPEED * dt, -PITCH_DOWN, PITCH_UP);
       // 정면으로 돌아오는 중: 처음과 끝은 천천히, 가운데는 빠르게(ease-in-out)
       const r = recenter.current;
@@ -205,6 +209,8 @@ export function SeatCamera({ spot, onArrive, paused, walls = [] }: { spot: Spot;
     } else {
       const p = fitInRoom(pose.head, orbitPosition(v, pose.head, rot, -yaw.current, pitch.current), wallsRef.current);
       pose.want.set(p.x, p.y, p.z);
+      // 앞쪽으로 돌아갈수록 책상이 아니라 내 얼굴 쪽을 바라봄 (가리는 물건 찾기도 이 자리를 씀)
+      Object.assign(pose.aim, orbitTarget(pose.head, rot, THIRD_PERSON[v].azimuth - yaw.current));
       pose.aimVec.set(pose.aim.x, pose.aim.y, pose.aim.z);
       pose.target.setFromRotationMatrix(pose.look.lookAt(pose.want, pose.aimVec, UP));
     }

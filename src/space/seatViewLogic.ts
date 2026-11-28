@@ -3,7 +3,8 @@
 //
 // 3인칭 카메라는 내 머리(1인칭 눈 자리)를 가운데 둔 구면 좌표로 놓습니다.
 //   dist: 머리에서 떨어진 거리(m), azimuth: 바로 뒤에서 오른쪽으로 돈 각도(라디안, 오른쪽 +), elevation: 위로 올라간 각도
-// 끌기·WASD 로 둘러보면 azimuth·elevation 을 더하고 빼서 머리 둘레를 돕니다.
+// 끌기·WASD 로 둘러보면 azimuth·elevation 을 더하고 빼서 머리 둘레를 돕니다. 3인칭은 좌우로 한 바퀴(360도) 끝없이 돌아 앞모습도 볼 수 있습니다.
+// 앞쪽으로 돌아갈수록 바라보는 곳을 책상 쪽(LOOK_AHEAD)에서 내 머리로 옮겨, 앞에서는 책상이 아니라 내 얼굴을 봅니다(orbitTarget).
 // 카메라가 벽 밖으로 나가면 높이는 두고 벽 앞까지 앞으로 당깁니다(fitInRoom). 그러면 머리 바로 뒤에 붙지 않고 위에서 내려다보게 됩니다.
 // 책상·의자처럼 낮은 것은 카메라가 위로 지나가므로 벽만 봅니다. 천장은 아래를 보는 면만 있어서(Decor.Ceiling, 위에서 보기 시점과 같음)
 // 카메라가 천장보다 높이 올라가도 천장에 가리지 않습니다.
@@ -25,6 +26,10 @@ export const THIRD_PERSON: Record<Exclude<SeatView, 'first'>, { dist: number; az
 }
 export const ELEVATION_RANGE = [deg(5), deg(80)] as const // 둘러볼 때 위아래로 돌 수 있는 범위
 export const LOOK_AHEAD = 1.0 // 머리보다 책상 쪽으로 이만큼 앞을 봄(m). 나는 화면 아래쪽, 책상 너머 방이 위쪽에 보이게
+// 바로 뒤에서 이만큼 넘게 돌면 바라보는 곳을 책상 쪽에서 머리 쪽으로 옮기기 시작하고, AIM_FACE_END 에서 머리를 바로 봄.
+// 처음 정한 구도(뒤 위 0도, 오른쪽·왼쪽 45도)는 그대로 두려고 60도까지는 옮기지 않음
+export const AIM_FACE_START = deg(60)
+export const AIM_FACE_END = deg(150)
 export const LOOK_DROP = 0.1 // 머리(눈)보다 이만큼 아래를 봄(m). 크게 내리면 바닥만 보임
 export const WALL_GAP = 0.3 // 벽에 닿으면 벽보다 이만큼 앞에서 멈춤(m)
 export const MIN_FLAT = 0.3 // 벽이 아무리 가까워도 머리에서 옆으로 이만큼은 떨어짐(m). 머리 바로 위에서 내려다보면 방향이 뒤집힘
@@ -44,9 +49,14 @@ export function orbitPosition(view: Exclude<SeatView, 'first'>, head: P3, rot: n
   return { x: head.x + dx * flat, y: head.y + v.dist * Math.sin(e), z: head.z + dz * flat }
 }
 
-// 3인칭 카메라가 바라볼 곳: 머리보다 조금 책상 쪽
-export function orbitTarget(head: P3, rot: number): P3 {
-  return { x: head.x + Math.sin(rot) * LOOK_AHEAD, y: head.y - LOOK_DROP, z: head.z + Math.cos(rot) * LOOK_AHEAD }
+// 각도를 -π ~ π 로 (한 바퀴 넘게 돌아도 가까운 쪽으로 계산하게)
+export const wrapAngle = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI))
+
+// 3인칭 카메라가 바라볼 곳. 뒤쪽에서는 머리보다 조금 책상 쪽, 앞쪽으로 돌아갈수록 머리 쪽 (azimuth: 바로 뒤에서 돈 각도)
+export function orbitTarget(head: P3, rot: number, azimuth = 0): P3 {
+  const k = Math.min(1, Math.max(0, (Math.abs(wrapAngle(azimuth)) - AIM_FACE_START) / (AIM_FACE_END - AIM_FACE_START)))
+  const ahead = LOOK_AHEAD * (1 - k * k * (3 - 2 * k)) // 부드럽게 줄임 (smoothstep)
+  return { x: head.x + Math.sin(rot) * ahead, y: head.y - LOOK_DROP, z: head.z + Math.cos(rot) * ahead }
 }
 
 // 머리 → 카메라 선이 처음 벽(위에서 본 상자)에 들어가는 곳(0~1). 안 닿으면 null. 머리가 이미 들어가 있는 상자는 건너뜀
