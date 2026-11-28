@@ -1,4 +1,4 @@
-// 하루 시계(#235): 24시간 원 위에 그날의 공부를 과목 색의 호로 그립니다. 맨 위가 0시, 시계 방향.
+// 하루 시계(#235): 24시간 원 위에 그날의 공부를 과목 색의 호로 그립니다. 맨 위가 하루 시작(새벽 5시, 내 기록과 같은 기준), 시계 방향.
 // 호를 누르면 그 공부의 띠(RunBand)로 들어갑니다.
 //
 // 1분짜리 공부는 24시간 원에서 아주 얇아(0.25도) 누르기 어려워서, 띠와 같이
@@ -16,7 +16,7 @@ const MIN_DEG = 1.5 // 아무리 짧은 공부도 이만큼은 보이게
 const SNAP_DEG = 4 // 커서에서 이 각도 안의 호에 달라붙음
 const DAY_MS = 24 * 3600_000
 
-// 0시 기준 각도(도). 0 = 맨 위
+// 하루 시작(dayStart) 기준 각도(도). 0 = 맨 위
 const degOf = (ms: number, dayStart: number) => ((ms - dayStart) / DAY_MS) * 360
 
 // 각도 → 좌표 (맨 위에서 시계 방향)
@@ -84,7 +84,7 @@ export function DayClock({ runs, dayStart, colorOf, focusedSeconds, hovered, onH
       {/* 바탕 링과 시각 눈금 (1시간마다 짧게, 6시간마다 길게 + 숫자) */}
       <path d={arcPath(0, 359.99, R_IN, R_OUT)} fill="#2b2f38" />
       {Array.from({ length: 24 }, (_, h) => {
-        const deg = h * 15
+        const deg = ((h - new Date(dayStart).getHours() + 24) % 24) * 15 // h시의 자리. 맨 위가 하루 시작(5시)이라 0시는 왼쪽 위
         const major = h % 6 === 0
         const [x1, y1] = point(deg, R_IN - 2)
         const [x2, y2] = point(deg, R_IN - (major ? 10 : 5))

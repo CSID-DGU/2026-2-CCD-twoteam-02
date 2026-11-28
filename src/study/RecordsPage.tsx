@@ -10,7 +10,7 @@ import { subjectName } from './subjectLogic'
 import { useStudyLogs } from './useStudyLogs'
 import {
   byDayOfMonth, byMonthOfYear, bySubject, filterSubject, formatHM,
-  periodLabel, periodRange, shiftAnchor, totalSeconds,
+  periodLabel, periodRange, recordDayOf, shiftAnchor, totalSeconds,
 } from './recordsLogic'
 import type { Period } from './recordsLogic'
 import { ColumnChart, SubjectBars } from './RecordCharts'
@@ -37,7 +37,7 @@ export function RecordsView() {
   const { subjects, loading: subjectsLoading } = useSubjects(session?.user.id) // 정리한 과목도 같이 옵니다 (#369)
   const { seconds: titleSeconds } = useMyTitle(session?.user.id) // 꽃 피는 길: 전체 누적 (기간과 무관, 저장 전 공부 포함)
   const [period, setPeriod] = useState<Period>('day')
-  const [anchor, setAnchor] = useState(() => new Date()) // 보고 있는 날짜
+  const [anchor, setAnchor] = useState(() => recordDayOf(new Date())) // 보고 있는 날짜 (새벽 5시 전이면 전날)
   const [subjectId, setSubjectId] = useState<number | null>(null) // null 이면 전체
   const [showTable, setShowTable] = useState(false)
   const [openedRun, setOpenedRun] = useState<number | null>(null) // 공부 흐름에서 고른 공부(시작 시각). 고르면 그 공부만의 화면
@@ -47,8 +47,10 @@ export function RecordsView() {
   const flow = useStudySegments(start, end, period === 'day') // 하루 띠 (#235): 일 탭에서만 읽음
   const cells = flow.rows ? toCells(flow.rows, start.getTime(), end.getTime()) : []
   const opened = period === 'day' ? toRuns(cells).find((r) => r.startedAt === openedRun) : undefined
-  // 다음 구간이 미래면 ▶ 를 막습니다. 월 단위만 쉬는 날을 미리 찍도록 다음 한 달까지 열어 둡니다.
-  const isFuture = period === 'month' ? !canGoNextMonth(anchor, new Date()) : shiftAnchor(period, anchor, 1) > new Date()
+  // 다음 구간이 미래(아직 시작 안 함)면 ▶ 를 막습니다. 월 단위만 쉬는 날을 미리 찍도록 다음 한 달까지 열어 둡니다.
+  const now = new Date()
+  const today = recordDayOf(now) // 기록상 오늘 (새벽 5시 전이면 어제)
+  const isFuture = period === 'month' ? !canGoNextMonth(anchor, today) : periodRange(period, shiftAnchor(period, anchor, 1)).start > now
   const rest = useRestDays(start, end) // 쉬는 날 (월 달력에서만 씀)
   const [restError, setRestError] = useState('')
   const toggleRest = (key: string) => {
@@ -133,7 +135,7 @@ export function RecordsView() {
         ) : period === 'month' ? (
           // 월: 기록이 없는 달(미래 달 포함)도 쉬는 날을 찍을 수 있게 빈 달력을 보여 줍니다.
           <>
-            <MonthCalendar anchor={anchor} seconds={byDayOfMonth(filtered, anchor)} rest={rest.days} today={new Date()} onToggleRest={toggleRest} />
+            <MonthCalendar anchor={anchor} seconds={byDayOfMonth(filtered, anchor)} rest={rest.days} today={today} onToggleRest={toggleRest} />
             {restError && <p style={styles.error}>{restError}</p>}
           </>
         ) : total === 0 ? (
