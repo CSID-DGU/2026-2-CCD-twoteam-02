@@ -1,11 +1,12 @@
 // 스터디 플래너 하루 한 장 읽기·쓰기 (planner_pages, 0048). RLS 로 내 것만.
 // 쓰면 바로 화면에 보이고, 서버에는 SAVE_DELAY_MS 동안 더 안 쓰면 한 번에 저장합니다(글자마다 저장하지 않게).
-// 시간표 자동 칠하기용 집중 구간(study_segments)도 같이 읽고, 오늘 장이면 REFRESH_MS 마다 다시 읽습니다.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+// 타임라인용 공부 상태 구간(study_segments)도 같이 읽고, 오늘이면 REFRESH_MS 마다 다시 읽습니다.
+// 공부 시간·과목별 시간은 공부 기록(study_logs)을 씁니다(useDayLogs). [일] 요약·[월] 달력·[년] 막대가 같은 값이 나오게.
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { dayWindow, normalizePlanner, plannerDayOf } from './plannerLogic'
 import type { PlannerData } from './plannerLogic'
-import { writtenDays } from './notebookLogic'
+import { plannedDays } from './notebookLogic'
 import type { SegmentKind } from '../study/segmentLogic'
 
 const SAVE_DELAY_MS = 800
@@ -75,7 +76,8 @@ export function usePlannerPage(day: string) {
   return { data: loaded?.day === day ? loaded.data : null, update, save }
 }
 
-type Seg = { kind: SegmentKind; subjectId: number | null; startedAt: number; endedAt: number }
+// id: 구간 번호 (공부 자세히 보기에서 칸을 구분하는 데 씀, bandLogic.BandCell.ids)
+export type Seg = { id: number; kind: SegmentKind; subjectId: number | null; startedAt: number; endedAt: number }
 
 // 그날(5시~다음 날 5시) 공부 상태 구간. 오늘 장이면 1분마다 다시 읽어 시간표가 따라 칠해짐
 export function useDaySegments(day: string) {
@@ -86,7 +88,7 @@ export function useDaySegments(day: string) {
     async function load() {
       const { data, error } = await supabase
         .from('study_segments')
-        .select('kind, subject_id, started_at, ended_at')
+        .select('id, kind, subject_id, started_at, ended_at')
         .lt('started_at', new Date(end).toISOString())
         .gt('ended_at', new Date(start).toISOString())
         .order('started_at')
@@ -98,7 +100,7 @@ export function useDaySegments(day: string) {
       }
       setRows({
         day,
-        segs: (data ?? []).map((r) => ({ kind: r.kind as SegmentKind, subjectId: r.subject_id as number | null, startedAt: Date.parse(r.started_at), endedAt: Date.parse(r.ended_at) })),
+        segs: (data ?? []).map((r) => ({ id: r.id as number, kind: r.kind as SegmentKind, subjectId: r.subject_id as number | null, startedAt: Date.parse(r.started_at), endedAt: Date.parse(r.ended_at) })),
       })
     }
     void load()
@@ -113,13 +115,13 @@ export function useDaySegments(day: string) {
 
 const PAGE_ROWS = 1000 // Supabase 한 번에 돌려주는 최대 줄 수. 넘으면 나눠서 끝까지 읽음
 
-// 표 하나를 PAGE_ROWS 줄씩 끝까지 읽기
-async function readAll<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[] | null> {
+// 표 하나를 PAGE_ROWS 줄씩 끝까지 읽기. what: 실패했을 때 콘솔에 남길 이름
+async function readAll<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, what = '플래너 쓴 날'): Promise<T[] | null> {
   const all: T[] = []
   for (let from = 0; ; from += PAGE_ROWS) {
     const { data, error } = await page(from, from + PAGE_ROWS - 1)
     if (error) {
-      console.error('플래너 쓴 날을 불러오지 못했습니다:', error.message)
+      console.error(`${what}을 불러오지 못했습니다:`, error.message)
       return null
     }
     all.push(...(data ?? []))
@@ -127,10 +129,44 @@ async function readAll<T>(page: (from: number, to: number) => PromiseLike<{ data
   }
 }
 
-// 노트 더미용 쓴 날 목록 (notebookLogic.writtenDays)과 집중 기록이 있는 날. 플래너를 열 때 한 번 읽고, 넘길 때마다 다시 읽지 않음.
-// 오늘이 바뀌면(새벽 5시) 읽어 둔 것으로 다시 계산만 함. 읽는 중이거나 실패하면 null
-export function useWrittenDays(today: string): { days: string[]; focusDays: Set<string> } | null {
-  const [raw, setRaw] = useState<{ pages: { day: string; data: unknown }[]; focus: number[] } | null>(null)
+export type DayLog = { subjectId: number | null; focusedSeconds: number }
+export const logTotal = (logs: DayLog[] | null) => (logs ? logs.reduce((sum, r) => sum + r.focusedSeconds, 0) : null)
+
+// 그날(5시~다음 날 5시) 공부 기록(study_logs). 내 기록과 같은 값이라 TOTAL 칸(logTotal)과 과목별 시간에 씁니다. 읽기 전이나 실패하면 null.
+// 오늘 장이면 REFRESH_MS 마다 다시 읽습니다 (공부 기록은 5분마다 저장됨)
+export function useDayLogs(day: string): DayLog[] | null {
+  const [logs, setLogs] = useState<{ day: string; rows: DayLog[] } | null>(null)
+  useEffect(() => {
+    let alive = true
+    const { start, end } = dayWindow(day)
+    async function load() {
+      const rows = await readAll<{ subject_id: number | null; focused_seconds: number }>(
+        (a, b) =>
+          supabase
+            .from('study_logs')
+            .select('subject_id, focused_seconds')
+            .gte('started_at', new Date(start).toISOString())
+            .lt('started_at', new Date(end).toISOString())
+            .order('started_at')
+            .range(a, b),
+        '그날 공부 기록',
+      )
+      if (alive && rows) setLogs({ day, rows: rows.map((r) => ({ subjectId: r.subject_id, focusedSeconds: r.focused_seconds })) })
+    }
+    void load()
+    const live = plannerDayOf(Date.now()) === day ? window.setInterval(() => void load(), REFRESH_MS) : null
+    return () => {
+      alive = false
+      if (live !== null) window.clearInterval(live)
+    }
+  }, [day])
+  return logs?.day === day ? logs.rows : null
+}
+
+// 날짜 띠에 찍을 점: 공부한 날(studied)과 계획을 쓴 날(planned). 플래너를 열 때 한 번 읽음. 읽는 중이거나 실패하면 null
+// 공부한 날은 공부 상태 구간(study_segments)으로 보고, 그게 생기기 전(#235)의 공부 기록(study_logs)만 있는 날도 더함
+export function useMarkedDays(): { studied: Set<string>; planned: Set<string> } | null {
+  const [marks, setMarks] = useState<{ studied: Set<string>; planned: Set<string> } | null>(null)
   useEffect(() => {
     let alive = true
     void (async () => {
@@ -138,34 +174,20 @@ export function useWrittenDays(today: string): { days: string[]; focusDays: Set<
       // 같은 시각 줄이 나눠 읽는 경계에서 빠지거나 겹치지 않게 id 로 한 번 더 정렬
       const segs = await readAll<{ started_at: string }>((a, b) => supabase.from('study_segments').select('started_at').eq('kind', 'focus').order('started_at').order('id').range(a, b))
       if (!alive || !pages || !segs) return
-      setRaw({ pages, focus: segs.map((s) => Date.parse(s.started_at)) })
+      const firstSeg = segs[0]?.started_at
+      const old = await readAll<{ started_at: string }>(
+        (a, b) => {
+          const q = supabase.from('study_logs').select('started_at')
+          return (firstSeg ? q.lt('started_at', firstSeg) : q).order('started_at').order('id').range(a, b)
+        },
+        '예전 공부 기록',
+      )
+      if (!alive || !old) return
+      setMarks({ studied: new Set([...old, ...segs].map((s) => plannerDayOf(Date.parse(s.started_at)))), planned: plannedDays(pages) })
     })()
     return () => {
       alive = false
     }
   }, [])
-  return useMemo(() => (raw ? { days: writtenDays(raw.pages, raw.focus, today), focusDays: new Set(raw.focus.map(plannerDayOf)) } : null), [raw, today])
-}
-
-// 넘길 때 드러날 옆 장 (읽기 전용, 저장 안 함). day 가 null 이면 읽지 않음
-export function usePlannerPeek(day: string | null): PlannerData | null {
-  const [loaded, setLoaded] = useState<{ day: string; data: PlannerData } | null>(null)
-  useEffect(() => {
-    if (!day) return
-    let alive = true
-    supabase
-      .from('planner_pages')
-      .select('data')
-      .eq('day', day)
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (!alive) return
-        if (error) console.error('플래너 옆 장을 불러오지 못했습니다:', error.message)
-        setLoaded({ day, data: lastWritten.get(day) ?? normalizePlanner(data?.data) })
-      })
-    return () => {
-      alive = false
-    }
-  }, [day])
-  return day && loaded?.day === day ? loaded.data : null
+  return marks
 }

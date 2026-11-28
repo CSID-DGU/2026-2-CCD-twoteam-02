@@ -1,8 +1,12 @@
-// 가방 (B 또는 왼쪽 위 가방 버튼): 스터디 플래너·메모장·시계가 들어 있습니다.
-//   - 플래너: 꺼내면 화면에 띄워 둠 (어느 화면에서든 그대로, 다시 넣으면 닫힘)
+// 가방 (B 또는 왼쪽 위 가방 버튼): 메모장·스톱워치·빌린 책이 들어 있습니다.
+// 이 층은 로그인한 화면 어디서나 깔려 있어, 내 기록 창(스터디 플래너와 한 화면, R 키·메뉴의 "내 기록", notebookStore)도 여기서 띄웁니다.
+//   예전에는 가방에 "스터디 플래너"가 따로 있었지만 내 기록과 같은 창이라 가방에서는 뺐습니다.
+//   /records 주소에서는 페이지에 같은 화면이 놓이므로 떠 있는 창은 숨김 (같은 장을 두 곳에서 고치지 않게)
 //   - 메모장: 한 장 뜯으면 화면에 붙음. 붙인 메모는 떼서 가방에 넣어 두거나 버릴 수 있음
 // 로그인한 화면 어디서나 (App 이 깔아 줌). 띄워 둔 창은 화면 맨 위 층이라 걸으면서도 보입니다.
 import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router'
+import { closeNotebook, toggleNotebook, useNotebook } from './notebookStore'
 import type { CSSProperties } from 'react'
 import { PlannerWindow } from './PlannerWindow'
 import { ClockWindow } from './ClockWindow'
@@ -11,7 +15,8 @@ import { useClockWatcher } from './useClock'
 import { StickyNote } from './StickyNote'
 import { MEMO_COLORS, useMemos } from './useMemos'
 import { useHandFont } from './useHandFont'
-import { HAND, INK, NOTE_COLOR, PRINT, handSize, paperSurface } from './paperStyle'
+import { HAND_FONTS } from './handFonts'
+import { HAND, INK, NOTE_COLOR, PRINT, handSize } from './paperStyle'
 import { getKeymap, keyLabel, useKeymap } from '../menu/keymap'
 import { isShortcut } from '../menu/shortcuts'
 import { useSession } from '../auth/useSession'
@@ -37,22 +42,6 @@ const saveClockOpen = (v: boolean) => {
     // 기억 못 해도 이번엔 그대로
   }
 }
-const OPEN_KEY = 'dooteum.planner.open'
-const loadOpen = () => {
-  try {
-    return localStorage.getItem(OPEN_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-const saveOpen = (v: boolean) => {
-  try {
-    localStorage.setItem(OPEN_KEY, v ? '1' : '0')
-  } catch {
-    // 기억 못 해도 이번엔 그대로
-  }
-}
-
 // 꺼내 둔 책(한 번에 한 권)은 계정별로 이 브라우저에 기억
 const readerKey = (uid: string) => `dooteum.reader.open.${uid}`
 const loadReader = (uid: string) => {
@@ -103,7 +92,8 @@ const small: CSSProperties = { background: '#fff', color: BAG.text, border: 'non
 
 export function BagLayer() {
   const [bagOpen, setBagOpen] = useState(false)
-  const [planner, setPlanner] = useState(loadOpen)
+  const planner = useNotebook().open
+  const onRecordsPage = useLocation().pathname === '/records'
   const [clock, setClock] = useState(loadClockOpen)
   useClockWatcher() // 시계를 닫아 둬도 알람이 울리게 (숨긴 탭에서도)
   const toggleClock = (v: boolean) => {
@@ -147,13 +137,8 @@ export function BagLayer() {
     if (!err && reading?.id === loan.id) closeBook()
   }
   const { memos, tear, change, remove } = useMemos()
-  useHandFont() // 내 손글씨 글씨체를 읽어 화면 전체(플래너·메모)에 적용
+  const { font, save: saveFont } = useHandFont() // 내 손글씨 글씨체를 읽어 화면 전체(메모·모래 글씨)에 적용
   const keymap = useKeymap()
-  const togglePlanner = (v: boolean) => {
-    setPlanner(v)
-    saveOpen(v)
-  }
-
   // B: 가방 열기·닫기 (글 쓰는 중이면 무시). 열면 1인칭 시점 잠금을 풀어 커서가 나오게
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -166,11 +151,19 @@ export function BagLayer() {
     window.addEventListener('keydown', down)
     return () => window.removeEventListener('keydown', down)
   }, [])
+  // R(내 기록): 공책 열기·닫기. 가방의 플래너와 같은 공책 (예전에는 메뉴 창의 내 기록)
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (isShortcut(e) && e.code === getKeymap().records) toggleNotebook()
+    }
+    window.addEventListener('keydown', down)
+    return () => window.removeEventListener('keydown', down)
+  }, [])
 
   const tucked = memos.filter((m) => !m.shown)
   return (
     <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 40 }}>
-      {planner && <PlannerWindow onClose={() => togglePlanner(false)} />}
+      {planner && !onRecordsPage && <PlannerWindow onClose={closeNotebook} />}
       {clock && <ClockWindow onClose={() => toggleClock(false)} />}
       {reading && readingInfo && (
         <ReaderWindow
@@ -200,15 +193,6 @@ export function BagLayer() {
           </div>
 
           <div style={item}>
-            <div style={{ ...paperSurface(), boxShadow: '0 1px 3px rgba(0,0,0,0.3)', width: 34, height: 46, borderRadius: 2, flex: 'none' }} />
-            <div style={{ flex: 1 }}>
-              <div style={{ fontWeight: 700 }}>스터디 플래너</div>
-              <div style={{ fontSize: 11, opacity: 0.8 }}>오늘 할 일·시간표 (집중 기록이 저절로 칠해져요)</div>
-            </div>
-            <button style={small} onClick={() => togglePlanner(!planner)}>{planner ? '넣기' : '꺼내기'}</button>
-          </div>
-
-          <div style={item}>
             {/* 작은 민트 시계 그림 */}
             <div style={{ position: 'relative', width: 34, height: 34, flex: 'none', borderRadius: '50%', background: 'radial-gradient(circle at 35% 30%, #d9f2e6, #a9dcc6 60%, #8fcab2)', boxShadow: '0 1px 3px rgba(0,0,0,0.3)' }}>
               <div style={{ position: 'absolute', inset: 5, borderRadius: '50%', background: '#fffaf0' }} />
@@ -230,6 +214,22 @@ export function BagLayer() {
                   <button key={c} onClick={() => void tear(c).then((err) => setNotice(err ?? ''))} title="한 장 뜯어 붙이기" style={{ width: 22, height: 22, borderRadius: 3, border: '1px solid rgba(0,0,0,0.2)', background: NOTE_COLOR[c], cursor: 'pointer' }} />
                 ))}
                 <span style={{ fontSize: 11, opacity: 0.8, alignSelf: 'center' }}>← 눌러서 뜯기</span>
+              </div>
+              {/* 펜: 메모에 쓰는 손글씨 글씨체 (예전에는 플래너 위에 있었음). 버튼 글자는 각 글씨체로 쓴 "가나다" 그림 */}
+              <div style={{ display: 'flex', gap: 5, marginTop: 6, alignItems: 'center' }}>
+                <span style={{ fontSize: 11, opacity: 0.8 }}>펜</span>
+                {HAND_FONTS.map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => void saveFont(f.id).then((err) => setNotice(err))}
+                    title={f.label}
+                    aria-label={`펜 ${f.label}`}
+                    aria-pressed={font === f.id}
+                    style={{ width: 46, height: 24, padding: 0, borderRadius: 6, cursor: 'pointer', background: '#fffaf0', border: font === f.id ? `2px solid ${BAG.ink}` : '1px solid rgba(0,0,0,0.15)', boxSizing: 'border-box' }}
+                  >
+                    <img src={f.preview} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
+                  </button>
+                ))}
               </div>
             </div>
           </div>

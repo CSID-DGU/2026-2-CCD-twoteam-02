@@ -18,23 +18,42 @@ export const archivedSubjects = (list: Subject[]) => list.filter((s) => s.archiv
 // 없으면 내 과목 목록(만든 순서, 정리한 과목 포함 — 순서가 바뀌지 않음)에서 몇 번째인지로 고릅니다. 12개를 넘으면 색이 다시 돕니다.
 // 지운 과목(null)이나 목록을 아직 못 읽었을 때는 회색.
 //
-// 색은 6가지 계열(노랑·주황·분홍·보라·파랑·청록) × 연한 색·진한 색입니다.
+// 색은 8가지 계열 × 연한 색·진한 색입니다. 색 목록에는 무지개 순서(산호·주황·노랑·청록·파랑·남색·보라·분홍)로 보여 줍니다.
 //   계열을 더 늘리면 서로 비슷한 색이 생겨서, 같은 계열 안에서 밝기로 나눕니다. 밝기 차이는 작은 칸에서도 잘 보입니다.
-//   초록·빨강 계열은 넣지 않습니다. 하루 시계 아래 띠의 초록(공부)·빨강(공부 외)과 헷갈리기 때문입니다.
+//   초록·빨강 계열은 넣지 않습니다. 타임라인·달력의 초록(공부)·빨강(멈춘 시간)과 헷갈리기 때문입니다.
+//   산호는 빨강보다 주황 쪽으로 옅게 골라 빨간 줄과 구분됩니다.
+const TONE = {
+  coral: ['#f4a593', '#cf6a55'], // 산호 (추가)
+  orange: ['#f5b97a', '#c8854f'],
+  yellow: ['#f2d16b', '#c9a23a'],
+  teal: ['#86d0c8', '#3f9a96'],
+  blue: ['#7fb3d5', '#3f73b8'],
+  indigo: ['#a7b0ef', '#5a64c8'], // 남색 (추가)
+  purple: ['#b9a3e3', '#7f63c6'],
+  pink: ['#e79ac0', '#c2578f'],
+} as const
+type Tone = keyof typeof TONE
+const RAINBOW: Tone[] = ['coral', 'orange', 'yellow', 'teal', 'blue', 'indigo', 'purple', 'pink']
+const light = (t: Tone) => TONE[t][0]
+const deep = (t: Tone) => TONE[t][1]
 // SUBJECT_TONES: 색 목록에 보여 주는 모양 그대로 (윗줄 연한 색, 아랫줄 진한 색. 같은 세로줄이 같은 계열)
 export const SUBJECT_TONES = {
-  light: ['#f2d16b', '#f5b97a', '#e79ac0', '#b9a3e3', '#7fb3d5', '#86d0c8'],
-  deep: ['#c9a23a', '#c8854f', '#c2578f', '#7f63c6', '#3f73b8', '#3f9a96'],
+  light: RAINBOW.map(light),
+  deep: RAINBOW.map(deep),
 }
-// 고르지 않은 과목에 붙이는 순서 (몇 번째 과목이 어떤 색인지).
+// 고르지 않은 과목에 붙이는 순서 (몇 번째 과목이 어떤 색인지). 색을 고르지 않은 기존 과목의 색이 바뀌지 않게 12칸은 예전 그대로 둡니다.
 // 앞 8칸은 색을 고르기 전(#600 이전)의 순서 그대로입니다: 파랑·주황·(연두)·분홍·보라·노랑·청록·(연빨강).
 // 그때의 연두·연빨강 자리(3·8번째)만 진한 청록·진한 주황으로 바꿨습니다. 순서를 새로 짜면 3번째부터 모든 과목의 색이 바뀌기 때문입니다.
-// 9번째부터는 남은 진한 색. 예전에는 9번째부터 앞의 색이 다시 돌았습니다.
-const L = SUBJECT_TONES.light
-const D = SUBJECT_TONES.deep
-export const SUBJECT_PALETTE = [L[4], L[1], D[5], L[2], L[3], L[0], L[5], D[1], D[4], D[2], D[3], D[0]]
+// 9번째부터는 남은 진한 색. 산호·남색(나중에 추가)은 여기 넣지 않고 고르거나 새 과목에 붙일 때만 씁니다.
+export const SUBJECT_PALETTE = [
+  light('blue'), light('orange'), deep('teal'), light('pink'), light('purple'), light('yellow'), light('teal'), deep('orange'),
+  deep('blue'), deep('pink'), deep('purple'), deep('yellow'),
+]
 // 새 과목에 자동으로 붙일 때 살펴보는 순서: 연한 색을 먼저 다 쓰고 진한 색 (nextSubjectColor)
-const NEW_SUBJECT_ORDER = [L[4], L[1], L[2], L[3], L[0], L[5], D[4], D[1], D[2], D[3], D[0], D[5]]
+const NEW_SUBJECT_ORDER = [
+  light('blue'), light('orange'), light('pink'), light('purple'), light('yellow'), light('teal'), light('coral'), light('indigo'),
+  deep('blue'), deep('orange'), deep('pink'), deep('purple'), deep('yellow'), deep('teal'), deep('coral'), deep('indigo'),
+]
 export const DELETED_SUBJECT_COLOR = '#b8b8b8'
 const COLOR_FORMAT = /^#[0-9a-f]{6}$/ // DB 의 check(0074)와 같은 형식
 export const isSubjectColor = (color: string | null): color is string => color !== null && COLOR_FORMAT.test(color)
