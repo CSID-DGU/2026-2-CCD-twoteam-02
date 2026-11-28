@@ -66,14 +66,6 @@ export function byMonthOfYear(rows: LogRow[]): number[] {
   return out
 }
 
-// 화면 제목용 날짜 글자
-export function periodLabel(period: Period, anchor: Date): string {
-  const y = anchor.getFullYear(), m = anchor.getMonth() + 1, d = anchor.getDate()
-  if (period === 'day') return `${y}년 ${m}월 ${d}일`
-  if (period === 'month') return `${y}년 ${m}월`
-  return `${y}년`
-}
-
 // 초 → "3시간 12분", "45분", "40초", "0분"
 // 1분이 안 되면 초로 보여 줍니다. 분으로 버리면 기록이 있는데도 "0분"으로 보였습니다(#114).
 export function formatHM(seconds: number): string {

@@ -1,5 +1,4 @@
-// 공부 흐름(#235): 처음에는 하루 시계(DayClock)로 그날의 공부들을 보여 주고(DayBand),
-// 하나를 고르면 내 기록 전체가 그 공부만을 위한 화면(RunDetail)으로 바뀝니다. 왼쪽 위 ←로 돌아옵니다.
+// 공부 흐름(#235): 플래너 [일]의 타임라인에서 공부 한 번을 누르면 그 공부만을 위한 화면(RunDetail)으로 바뀝니다. 왼쪽 위 ←로 돌아옵니다.
 //
 // 띠: 공부 한 번("공부 시작" ~ 일어나기·과목 바꾸기)을 한 줄로 그립니다.
 // 띠의 가로는 그 공부의 시작~끝이라 짧은 공부도 꽉 차게 보입니다. 초록 = 집중, 빨강 = 타이머가 멈춘 시간.
@@ -10,8 +9,7 @@
 import { useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent } from 'react'
 import { LIGHT_COLOR } from '../space/status'
-import { KIND_LABEL, clock, formatSpan, isGreen, toRuns, totalsByKind } from './bandLogic'
-import { DayClock } from './DayClock'
+import { KIND_LABEL, clock, formatSpan, isGreen, totalsByKind } from './bandLogic'
 import type { BandCell, BandRun } from './bandLogic'
 
 const SNAP_PX = 8 // 커서에서 이 거리 안의 빨강에 달라붙습니다.
@@ -21,63 +19,6 @@ const HOVER_MIN_WIDTH_PX = 10 // 강조된 칸은 이만큼은 넓게
 const colorOf = (cell: BandCell) => (isGreen(cell.kind) ? LIGHT_COLOR.green : LIGHT_COLOR.red)
 const seconds = (c: { startedAt: number; endedAt: number }) => (c.endedAt - c.startedAt) / 1000
 const keyOf = (c: BandCell) => c.ids[0] // 칸의 첫 구간 번호. 다시 그려도 같은 칸을 가리킵니다.
-
-type DayProps = {
-  cells: BandCell[]
-  nameOf: (subjectId: number | null) => string
-  subjectColor: (subjectId: number | null) => string // 과목 색. 도넛·플래너와 같은 색(subjectLogic.subjectColorOf)
-  dayStart: number
-  onOpen: (run: number) => void // 공부 하나를 골라 그 공부의 화면(RunDetail)으로 (시작 시각)
-}
-
-export function DayBand({ cells, nameOf, subjectColor, dayStart, onOpen }: DayProps) {
-  const [hovered, setHovered] = useState<number | null>(null) // 강조할 공부(시작 시각)
-  const runs = toRuns(cells)
-  const totals = totalsByKind(cells)
-  const focused = totals.find((t) => isGreen(t.kind))?.seconds ?? 0
-  return (
-    <div style={styles.wrap}>
-      <DayClock
-        runs={runs}
-        dayStart={dayStart}
-        colorOf={subjectColor}
-        focusedSeconds={focused}
-        hovered={hovered}
-        onHover={setHovered}
-        onOpen={onOpen}
-      />
-      {/* 하루 전체의 초록 대 빨강 */}
-      <RatioBand cells={cells} />
-      {/* 공부 목록: 시계의 호가 얇아도 여기서 바로 고를 수 있게 */}
-      <ul style={styles.list}>
-        {runs.map((r) => {
-          const focusedInRun = r.cells.filter((c) => isGreen(c.kind)).reduce((sum, c) => sum + seconds(c), 0)
-          return (
-            <li key={r.startedAt}>
-              <button
-                type="button"
-                style={{ ...styles.item, ...(r.startedAt === hovered ? styles.itemOn : null) }}
-                onMouseEnter={() => setHovered(r.startedAt)}
-                onMouseLeave={() => setHovered(null)}
-                onClick={() => onOpen(r.startedAt)}
-              >
-                <span style={{ ...styles.dot, background: subjectColor(r.subjectId) }} />
-                <span style={styles.kind}>{nameOf(r.subjectId)}</span>
-                <span style={styles.time}>
-                  {clock(r.startedAt)} ~ {clock(r.endedAt)}
-                </span>
-                <span style={styles.muted}>
-                  {formatSpan(seconds(r))} 중 {formatSpan(focusedInRun)} 공부
-                </span>
-                <span style={styles.chevron}>›</span>
-              </button>
-            </li>
-          )
-        })}
-      </ul>
-    </div>
-  )
-}
 
 // 공부 하나만을 위한 화면: 맨 위 "← 뒤로 + 과목 · 시작 ~ 끝", 아래에 띠와 빨강 목록
 export function RunDetail({ run, subject, onBack }: { run: BandRun; subject: string; onBack: () => void }) {

@@ -6,6 +6,7 @@ import LogoutButton from '../auth/LogoutButton'
 import { keyCap, menuBox, menuDivider, menuRow, menuRowMinor, menuStack } from './cornerStyle'
 import type { PanelView } from './panelTypes'
 import { PANEL_KEYS } from './shortcuts'
+import { openNotebook } from '../planner/notebookStore'
 import { keyLabel, useKeymap } from './keymap'
 import { useIsTeam } from '../report/useIsTeam'
 import { useIsTouch } from '../space/useIsTouch'
@@ -130,7 +131,7 @@ export function SceneMenu({ myId, onOpen: openPanel, onLobby, onTracking, onSkyT
             바로 앉기
           </button>
         )}
-        {PANEL_KEYS.filter((it) => it.action !== 'settings').map((it) => (
+        {PANEL_KEYS.filter((it) => it.action !== 'settings').map((it) => [
           <button
             key={it.action}
             type="button"
@@ -139,8 +140,23 @@ export function SceneMenu({ myId, onOpen: openPanel, onLobby, onTracking, onSkyT
           >
             <span style={keyCap}>{keyLabel(keys[it.action])}</span>
             {it.label}
-          </button>
-        ))}
+          </button>,
+          // 내 기록: 창이 아니라 플래너와 한 공책을 엶 (전체 지도 바로 아래, 예전 자리)
+          it.action === 'map' && (
+            <button
+              key="records"
+              type="button"
+              style={menuRow}
+              onClick={() => {
+                setUnfolded(false)
+                openNotebook()
+              }}
+            >
+              <span style={keyCap}>{keyLabel(keys.records)}</span>
+              내 기록
+            </button>
+          ),
+        ])}
         {onLobby && (
           <>
             <div style={menuDivider} />
