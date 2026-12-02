@@ -78,7 +78,12 @@ export function stepSegments(state: SegmentState, input: SegmentInput): SegmentS
   if (holdSince !== null) {
     // 노란불의 결과가 정해짐: 노란불 시작부터 초록(공부로 더해짐) 또는 빨강(버려짐)
     const kind: SegmentKind = grew ? 'focus' : status === 'focus' ? holdKind : status
-    open = { kind, startedAt: holdSince }
+    // 노란불 직전까지의 구간과 같은 종류면 이어 붙입니다. 나누면 눈을 깜빡일 때마다 한 줄씩 쌓여 하루 1000줄을 넘었습니다.
+    // (이미 저장해서 done 에 없는 구간은 그대로 두고 새로 엽니다)
+    const before = done.at(-1)
+    const join = before !== undefined && before.kind === kind && before.endedAt === holdSince
+    if (join) done = done.slice(0, -1)
+    open = { kind, startedAt: join ? before.startedAt : holdSince }
     holdSince = null
   }
 
