@@ -5,7 +5,7 @@
 //   stoppedSeconds·focusRate  하루 요약의 멈춤·집중률 (직접 누른 중지는 빼고)
 //   stripDays     날짜 띠에 보일 날들
 //   secondsBySubject  과목별 공부 시간 (할 일 줄 옆에 실제로 한 시간)
-//   gridCells·runAtCell  타임라인 10분 칸 144개 (칸 안 공부·멈춤·중지의 자리)와 칸을 눌렀을 때 열 공부
+//   gridCells·paintSpans·runAtCell  타임라인 10분 칸 144개 (칸 안 공부·멈춤·중지의 자리)와 칸을 눌렀을 때 열 공부
 //   isRowEmpty·canCheck  할 일 한 줄이 비었는지, 체크할 수 있는지(할 일을 쓴 줄만)
 //   normalizePlanner  DB 에 저장된 칸 내용(jsonb)을 화면이 쓰는 모양으로. 모양이 깨져도 빈 칸으로 채움
 //   normalizeDdays·upcomingDdays·latestDday  D-day 목록 (계정에 저장, profiles.ddays 0079)
@@ -78,32 +78,80 @@ export const canCheck = (r: PlannerRow) => r.topic.trim() !== ''
 // 타임라인 10분 칸 (5:00 → 0번, 다음 날 4:50 → 143번). 예전 종이 시간표와 같은 칸
 //   focusMs: 공부한 시간
 //   stopMs: 판정이 타이머를 멈춘 시간(빨강), pausedMs: 내가 누른 중지(회색)
-//   pieces: 칸 안에서 실제로 그 일이 있던 자리 (시각 순서). from·to 는 칸의 왼쪽 0 ~ 오른쪽 1
-export type GridPiece = { kind: 'focus' | 'stop' | 'paused'; subjectId: number | null; from: number; to: number }
+//   pieces: 칸 안에 그릴 조각 (paintSpans). from·to 는 칸의 왼쪽 0 ~ 오른쪽 1
+// focusMs·stopMs·pausedMs 는 실제 시간 그대로 (칸에 마우스를 올리면 보이는 안내)
+export type GridPiece = { kind: PaintKind; subjectId: number | null; from: number; to: number }
 export type GridCell = { focusMs: number; stopMs: number; pausedMs: number; pieces: GridPiece[] }
 export function gridCells(cells: BandCell[], dayStart: number): GridCell[] {
   const out: GridCell[] = Array.from({ length: CELLS }, () => ({ focusMs: 0, stopMs: 0, pausedMs: 0, pieces: [] }))
-  for (const c of cells) {
-    const kind = c.kind === 'focus' ? 'focus' : c.kind === 'paused' ? 'paused' : 'stop'
-    let a = Math.max(c.startedAt, dayStart)
-    const b = Math.min(c.endedAt, dayStart + DAY)
+  // 시간 구간을 10분 칸으로 나눔
+  const split = (startedAt: number, endedAt: number, put: (g: GridCell, ms: number, from: number, to: number) => void) => {
+    let a = Math.max(startedAt, dayStart)
+    const b = Math.min(endedAt, dayStart + DAY)
     while (a < b) {
       const i = Math.floor((a - dayStart) / (10 * MIN))
       const cellStart = dayStart + i * 10 * MIN
       const to = Math.min(b, cellStart + 10 * MIN)
-      const g = out[i]
-      if (kind === 'focus') g.focusMs += to - a
-      else if (kind === 'paused') g.pausedMs += to - a
-      else g.stopMs += to - a
-      // 바로 이어진 같은 종류는 한 조각으로 (예: 졸음 뒤 자리 이탈은 빨간 줄 하나)
-      const piece = { kind, subjectId: c.subjectId, from: (a - cellStart) / (10 * MIN), to: (to - cellStart) / (10 * MIN) } as const
-      const last = g.pieces.at(-1)
-      if (last && last.kind === kind && last.to === piece.from && (kind !== 'focus' || last.subjectId === c.subjectId)) last.to = piece.to
-      else g.pieces.push({ ...piece })
+      put(out[i], to - a, (a - cellStart) / (10 * MIN), (to - cellStart) / (10 * MIN))
       a = to
     }
   }
+  for (const c of cells) {
+    const kind = paintKind(c.kind)
+    split(c.startedAt, c.endedAt, (g, ms) => {
+      if (kind === 'focus') g.focusMs += ms
+      else if (kind === 'stop') g.stopMs += ms
+      else g.pausedMs += ms
+    })
+  }
+  for (const s of paintSpans(cells)) split(s.startedAt, s.endedAt, (g, _ms, from, to) => g.pieces.push({ kind: s.kind, subjectId: s.subjectId, from, to }))
   return out
+}
+
+// 타임라인에 그릴 구간. 공부가 이어진 동안은 공부(과목 색) 아니면 멈춤(빨간 줄) 둘 중 하나라 빈틈이 없음. 내가 누른 중지(회색)는 따로 둠.
+// SHORT_MS 미만의 조각은 앞뒤 AROUND_MS 동안 더 많은 쪽을 따라감: 공부가 많으면 공부 색, 멈춤이 많으면 빨강 (같으면 공부).
+// 실제대로 그리면 몇 초짜리 조각마다 끊겨 잘게 쪼개져 보임. 그림만 다듬고 기록·합계는 그대로
+export type PaintKind = 'focus' | 'stop' | 'paused'
+type PaintSpan = { kind: PaintKind; subjectId: number | null; startedAt: number; endedAt: number }
+export const SHORT_MS = MIN
+const AROUND_MS = 2.5 * MIN
+const TOUCH_MS = 1000 // 이 안으로 붙어 있으면 이어진 것 (bandLogic 의 JOIN_MS 와 같음)
+const paintKind = (kind: BandCell['kind']): PaintKind => (kind === 'focus' ? 'focus' : kind === 'paused' ? 'paused' : 'stop')
+
+// 이어진 같은 종류·같은 과목을 한 구간으로
+function joinSpans(list: PaintSpan[]): PaintSpan[] {
+  const out: PaintSpan[] = []
+  for (const s of list) {
+    const last = out.at(-1)
+    if (last && last.kind === s.kind && touches(last, s)) last.endedAt = Math.max(last.endedAt, s.endedAt)
+    else out.push({ ...s })
+  }
+  return out
+}
+// 같은 공부 안에서 이어져 있는지 (과목이 바뀌거나 틈이 있으면 다른 공부)
+const touches = (a: PaintSpan, b: PaintSpan) => a.subjectId === b.subjectId && b.startedAt - a.endedAt <= TOUCH_MS
+
+export function paintSpans(cells: BandCell[]): PaintSpan[] {
+  const list = joinSpans(cells.map((c) => ({ kind: paintKind(c.kind), subjectId: c.subjectId, startedAt: c.startedAt, endedAt: c.endedAt })))
+  const decided = list.map((s, i): PaintSpan => {
+    if (s.kind === 'paused' || s.endedAt - s.startedAt >= SHORT_MS) return s
+    // 같은 공부 안에서 앞뒤 AROUND_MS 동안 공부와 멈춤 중 어느 쪽이 많은지 (자기 자신도 셈)
+    const mid = (s.startedAt + s.endedAt) / 2
+    const from = mid - AROUND_MS
+    const to = mid + AROUND_MS
+    let focus = 0
+    let stop = 0
+    const count = (t: PaintSpan) => {
+      const ms = Math.max(0, Math.min(t.endedAt, to) - Math.max(t.startedAt, from))
+      if (t.kind === 'focus') focus += ms
+      else if (t.kind === 'stop') stop += ms
+    }
+    count(s)
+    for (let k = i - 1; k >= 0 && touches(list[k], list[k + 1]) && list[k].endedAt > from; k--) count(list[k])
+    for (let k = i + 1; k < list.length && touches(list[k - 1], list[k]) && list[k].startedAt < to; k++) count(list[k])
+    return { ...s, kind: focus >= stop ? 'focus' : 'stop' }
+  })
+  return joinSpans(decided)
 }
 
 // 칸(i)을 눌렀을 때 열 공부 한 번. 칸과 겹치는 공부가 여럿이면 가장 많이 겹치는 것, 없으면 null
