@@ -86,21 +86,24 @@ export function useDaySegments(day: string) {
     let alive = true
     const { start, end } = dayWindow(day)
     async function load() {
-      const { data, error } = await supabase
-        .from('study_segments')
-        .select('id, kind, subject_id, started_at, ended_at')
-        .lt('started_at', new Date(end).toISOString())
-        .gt('ended_at', new Date(start).toISOString())
-        .order('started_at')
-        .limit(2000)
-      if (!alive) return
-      if (error) {
-        console.error('공부 기록을 불러오지 못했습니다:', error.message)
-        return
-      }
+      // 하루에 1000줄을 넘을 수 있어 끝까지 나눠 읽음 (한 번만 읽으면 늦은 시간이 시간표에서 빠짐).
+      // 같은 시각 줄이 나눠 읽는 경계에서 빠지거나 겹치지 않게 id 로 한 번 더 정렬
+      const data = await readAll(
+        (a, b) =>
+          supabase
+            .from('study_segments')
+            .select('id, kind, subject_id, started_at, ended_at')
+            .lt('started_at', new Date(end).toISOString())
+            .gt('ended_at', new Date(start).toISOString())
+            .order('started_at')
+            .order('id')
+            .range(a, b),
+        '그날 공부 상태 구간',
+      )
+      if (!alive || !data) return
       setRows({
         day,
-        segs: (data ?? []).map((r) => ({ id: r.id as number, kind: r.kind as SegmentKind, subjectId: r.subject_id as number | null, startedAt: Date.parse(r.started_at), endedAt: Date.parse(r.ended_at) })),
+        segs: data.map((r) => ({ id: r.id as number, kind: r.kind as SegmentKind, subjectId: r.subject_id as number | null, startedAt: Date.parse(r.started_at), endedAt: Date.parse(r.ended_at) })),
       })
     }
     void load()
