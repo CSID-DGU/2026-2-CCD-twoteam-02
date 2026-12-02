@@ -81,7 +81,7 @@ import { relayUrl } from '../realtime/relayLink'
 import { useFlick, useFlickShake } from '../friends/useFlick'
 import { getFlickReceiving } from '../menu/flickSetting'
 import { currentCondition } from '../study/condition'
-import { useOnline, useOnlinePlace } from '../realtime/onlineContext'
+import { useOnlinePlace } from '../realtime/onlineContext'
 import { ChatOverlay } from '../chat/ChatOverlay'
 import { EmoteControls } from '../space/EmoteControls'
 import { newEmoteState } from '../space/emotes'
@@ -319,7 +319,7 @@ export default function WorldScene({ onEnter, world = PLAZA_WORLD }: Props) {
   const chat = useChat()
   const stand = useStandConfirm() // 벤치 등에서 공부 중 E로 일어나면 "공부를 끝낼까요?" (#558)
   // 채널 표시·입장 대기·친구 채널 창과 따라가기 설정 (#442, #481. 카페 화면과 같이 씀)
-  const channelUi = useChannelUi({ channel, place: world.place, seated: seat !== null, count: others.length + 1, showBadge: condition === 'visible' })
+  const channelUi = useChannelUi({ channel, place: world.place, seated: seat !== null, myId: session?.user.id ?? null, showBadge: condition === 'visible' })
   useFollowArrival({
     ...channelUi.arrival,
     others,
@@ -340,7 +340,7 @@ export default function WorldScene({ onEnter, world = PLAZA_WORLD }: Props) {
   // 캐릭터 숨김 모드(실험 B 조건)면 광장에서도 다른 참여자를 그리지 않습니다. (condition 은 위 채널 화면에서 먼저 정함)
   // 사이트 전체 접속 상태에 "광장에 있음"(내부 이름은 lobby 그대로)으로 표시하고, 전체 접속자 수를 읽습니다. (#176)
   useOnlinePlace(world.place)
-  const onlineCount = useOnline().size
+  const onlineCount = channelUi.count // 내 채널 인원 (#643). 채널 배지와 같은 값
   // 오른쪽 위 버튼 단축키 R·F·P (#205)
   useMenuShortcuts({ myId: session?.user.id ?? null, panel, setPanel, disabled: overlay })
   const panelRef = useRef<unknown>(panel) // V 키 처리(한 번만 등록)에서 최신 값을 읽기 위해. 운세·순위 창이 떠 있어도 막음

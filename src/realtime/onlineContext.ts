@@ -2,7 +2,8 @@
 //
 // React context: 앱 맨 위에서 한 번 만든 값을 아래 어느 화면에서든 꺼내 쓰게 하는 장치입니다.
 // 접속 상태 방에는 한 번만 들어가야 해서(여러 번 들어가면 같은 사람이 겹쳐 셈) 맨 위에 하나만 둡니다.
-import { createContext, useContext, useEffect } from 'react'
+import { createContext, useContext, useEffect, useMemo } from 'react'
+import { inChannel } from './channelLogic'
 import { ELSEWHERE } from './online'
 
 // 한 사람의 접속 상태
@@ -11,6 +12,8 @@ export type OnlineEntry = {
   studying: boolean // 공부 세션이 도는 중인지 (친구 탭 표시, #49)
   quiet: boolean // 귓속말 방해금지 중인지 (보낼 때 "알림 없이 전달돼요" 안내용, #216)
   channel: number | null // 그 사람의 채널 번호 (친구 따라가기용, #442, #481). 채널이 없는 실험 배포면 null
+  home: number | null // 인원을 셀 채널 (#643). 일반 페이지에 있어도 마지막 채널. 서버 채널 인원과 같은 기준
+  bot: boolean // 같이 공부하는 봇인지 (#50). 채널 인원에는 세지 않음 (#643)
 }
 
 // 채팅 통로 (#473). 중계 서버(VITE_RELAY_URL)를 쓰면 접속 표시 연결로 채팅·알림도 주고받습니다.
@@ -33,6 +36,7 @@ export type OnlineValue = {
   yielded: boolean // 같은 계정의 다른 탭(기기)에 장면을 양보했는지 (#347)
   takeOver: () => void // 여기서 계속하기: 이 탭이 다시 장면을 씀
   chat: ChatPort | null // 채팅 통로 (#473). 실험 배포는 null
+  channel: number | null // 내 채널 (#643). 실험 배포나 배정 전이면 null
 }
 
 export const OnlineContext = createContext<OnlineValue>({
@@ -44,6 +48,7 @@ export const OnlineContext = createContext<OnlineValue>({
   yielded: false,
   takeOver: () => {},
   chat: null,
+  channel: null,
 })
 
 // 같은 계정은 한 번에 한 탭만 쓰기 (#347): 이 탭이 양보했는지와 다시 쓰기
@@ -60,6 +65,12 @@ export function useChatPort() {
 // 접속 중인 사람들
 export function useOnline() {
   return useContext(OnlineContext).people
+}
+
+// 내 채널에 접속 중인 사람들 (#643). 지도·바로 앉기의 장소별 인원에 씁니다. 채널이 없으면 전부
+export function useChannelPeople() {
+  const { people, channel } = useContext(OnlineContext)
+  return useMemo(() => inChannel(people, channel), [people, channel])
 }
 
 // 내가 공부 중인지 (귓속말 방해금지, #49)
