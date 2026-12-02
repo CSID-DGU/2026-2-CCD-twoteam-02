@@ -5,7 +5,7 @@
 //   stoppedSeconds·focusRate  하루 요약의 멈춤·집중률 (직접 누른 중지는 빼고)
 //   stripDays     날짜 띠에 보일 날들
 //   secondsBySubject  과목별 공부 시간 (할 일 줄 옆에 실제로 한 시간)
-//   gridCells·runAtCell  타임라인 10분 칸 144개 (과목 색·멈춤·중지)와 칸을 눌렀을 때 열 공부
+//   gridCells·runAtCell  타임라인 10분 칸 144개 (칸 안 공부·멈춤·중지의 자리)와 칸을 눌렀을 때 열 공부
 //   isRowEmpty·canCheck  할 일 한 줄이 비었는지, 체크할 수 있는지(할 일을 쓴 줄만)
 //   normalizePlanner  DB 에 저장된 칸 내용(jsonb)을 화면이 쓰는 모양으로. 모양이 깨져도 빈 칸으로 채움
 //   normalizeDdays·upcomingDdays·latestDday  D-day 목록 (계정에 저장, profiles.ddays 0079)
@@ -76,34 +76,34 @@ export const isRowEmpty = (r: PlannerRow) => r.topic === '' && r.sub === '' && r
 export const canCheck = (r: PlannerRow) => r.topic.trim() !== ''
 
 // 타임라인 10분 칸 (5:00 → 0번, 다음 날 4:50 → 143번). 예전 종이 시간표와 같은 칸
-//   focusMs·subjectId: 공부한 시간과 그 칸에서 가장 오래 공부한 과목(색)
+//   focusMs: 공부한 시간
 //   stopMs: 판정이 타이머를 멈춘 시간(빨강), pausedMs: 내가 누른 중지(회색)
-export type GridCell = { focusMs: number; subjectId: number | null; stopMs: number; pausedMs: number }
+//   pieces: 칸 안에서 실제로 그 일이 있던 자리 (시각 순서). from·to 는 칸의 왼쪽 0 ~ 오른쪽 1
+export type GridPiece = { kind: 'focus' | 'stop' | 'paused'; subjectId: number | null; from: number; to: number }
+export type GridCell = { focusMs: number; stopMs: number; pausedMs: number; pieces: GridPiece[] }
 export function gridCells(cells: BandCell[], dayStart: number): GridCell[] {
-  const out = Array.from({ length: CELLS }, () => ({ bySubject: new Map<number | null, number>(), stopMs: 0, pausedMs: 0 }))
+  const out: GridCell[] = Array.from({ length: CELLS }, () => ({ focusMs: 0, stopMs: 0, pausedMs: 0, pieces: [] }))
   for (const c of cells) {
+    const kind = c.kind === 'focus' ? 'focus' : c.kind === 'paused' ? 'paused' : 'stop'
     let a = Math.max(c.startedAt, dayStart)
     const b = Math.min(c.endedAt, dayStart + DAY)
     while (a < b) {
       const i = Math.floor((a - dayStart) / (10 * MIN))
-      const to = Math.min(b, dayStart + (i + 1) * 10 * MIN)
+      const cellStart = dayStart + i * 10 * MIN
+      const to = Math.min(b, cellStart + 10 * MIN)
       const g = out[i]
-      if (c.kind === 'focus') g.bySubject.set(c.subjectId, (g.bySubject.get(c.subjectId) ?? 0) + (to - a))
-      else if (c.kind === 'paused') g.pausedMs += to - a
+      if (kind === 'focus') g.focusMs += to - a
+      else if (kind === 'paused') g.pausedMs += to - a
       else g.stopMs += to - a
+      // 바로 이어진 같은 종류는 한 조각으로 (예: 졸음 뒤 자리 이탈은 빨간 줄 하나)
+      const piece = { kind, subjectId: c.subjectId, from: (a - cellStart) / (10 * MIN), to: (to - cellStart) / (10 * MIN) } as const
+      const last = g.pieces.at(-1)
+      if (last && last.kind === kind && last.to === piece.from && (kind !== 'focus' || last.subjectId === c.subjectId)) last.to = piece.to
+      else g.pieces.push({ ...piece })
       a = to
     }
   }
-  return out.map((g) => {
-    let focusMs = 0
-    let subjectId: number | null = null
-    let best = 0
-    for (const [id, ms] of g.bySubject) {
-      focusMs += ms
-      if (ms > best) [subjectId, best] = [id, ms]
-    }
-    return { focusMs, subjectId, stopMs: g.stopMs, pausedMs: g.pausedMs }
-  })
+  return out
 }
 
 // 칸(i)을 눌렀을 때 열 공부 한 번. 칸과 겹치는 공부가 여럿이면 가장 많이 겹치는 것, 없으면 null
