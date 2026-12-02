@@ -42,7 +42,7 @@
 
 ## DB
 
-마이그레이션 하나(`0082_channel_bots.sql`)와 봇 계정 추가 하나(`0083_more_bots.sql`)로 나눈다. 계정 추가는 길어서 따로 둔다.
+마이그레이션 셋으로 나눈다: 접속 신호(`0082_heartbeat_channel.sql`), 봇(`0083_channel_bots.sql`), 봇 계정 추가(`0084_more_bots.sql`). 계정 추가는 길어서 따로 둔다.
 
 ### 접속 신호에 채널 번호
 
@@ -78,7 +78,7 @@
 ## 화면
 
 - `useHeartbeat`: 내 채널(`useMyChannel`)을 같이 보낸다. 채널이 바뀌면 바로 한 번 보낸다.
-- 봇 현황(`botStore`, `botLogic`): 행마다 `channel`을 읽는다. 0082 전 응답처럼 `channel`이 없으면 1로 본다.
+- 봇 현황(`botStore`, `botLogic`): 행마다 `channel`을 읽는다. 0083 전 응답처럼 `channel`이 없으면 1로 본다.
   - 장면에 봇 그리기(`useBotPeers`): `channel.no === 1` 조건 대신 봇의 채널이 내 채널과 같은 것만
   - 접속 목록(`withBots`): 봇의 `channel`·`home`을 봇의 채널로
 - 채널 인원(`channelLogic`, `useChannelUi`, `ChannelBadge`)
@@ -110,7 +110,7 @@
 ## 배포 순서
 
 1. **봇을 끈다**(관리자 대시보드). 옛 화면은 봇을 모두 1채널에 그려서, 다른 채널 봇이 1채널 자리에 겹쳐 보인다.
-2. 서비스 DB에 `0082` → `0083` 실행
+2. 서비스 DB에 `0082` → `0083` → `0084` 실행
 3. PR 머지(화면 배포)
 4. 봇을 켠다. 채널별 최소 봇 수를 확인한다.
 
