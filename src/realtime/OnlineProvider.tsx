@@ -24,6 +24,7 @@ import { supabase } from '../lib/supabase'
 import { useSession } from '../auth/useSession'
 import { ELSEWHERE, ONLINE_CHANNEL } from './online'
 import { claimSince, shouldYield } from './tabLogic'
+import { homeChannel } from './channelLogic'
 import type { TabMeta } from './tabLogic'
 import { OnlineContext } from './onlineContext'
 import { ConnectionNotice } from './ConnectionNotice'
@@ -121,6 +122,8 @@ export function OnlineProvider({ children }: { children: ReactNode }) {
         people.set(id, {
           place: inScene?.place ?? ELSEWHERE,
           channel: inScene?.channel ?? null,
+          home: homeChannel(metas),
+          bot: false,
           studying: metas.some((m) => m.studying), // 어느 탭에서든 공부 중이면 공부 중
           quiet: metas.some((m) => m.quiet), // 어느 탭에서든 방해금지면 방해금지
         })
@@ -233,11 +236,11 @@ export function OnlineProvider({ children }: { children: ReactNode }) {
   const realPeople = result && result.myId === myId ? result.people : EMPTY
   // 같이 공부하는 봇 (#50): 접속 중인 봇도 접속 목록에 넣어 접속 인원·장소별 인원·지도에 사람처럼 보이게 합니다 (1채널)
   const botPresence = useBotPresence(Boolean(myId))
-  const people = useMemo(() => withBots(realPeople, botPresence, (b): OnlineEntry => b), [realPeople, botPresence])
+  const people = useMemo(() => withBots(realPeople, botPresence, (b): OnlineEntry => ({ ...b, home: b.channel, bot: true })), [realPeople, botPresence])
   // 여기서 계속하기 (#347): 양보를 풀면 App 이 장면을 다시 열고, 장면에 들어오며 이 탭이 순서를 새로 잡아 다른 탭이 양보합니다.
   const takeOver = useCallback(() => setYielded(false), [])
   return (
-    <OnlineContext.Provider value={{ people, studying, setPlace, setStudying, setQuiet, yielded: Boolean(myId) && yielded, takeOver, chat }}>
+    <OnlineContext.Provider value={{ people, studying, setPlace, setStudying, setQuiet, yielded: Boolean(myId) && yielded, takeOver, chat, channel: chan }}>
       {children}
       <ConnectionNotice />
     </OnlineContext.Provider>

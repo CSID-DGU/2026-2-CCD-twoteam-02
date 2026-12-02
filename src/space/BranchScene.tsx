@@ -348,7 +348,7 @@ function BranchSpace({ branch, info }: { branch: BranchLayout; info: BranchInfo 
   const chat = useChat();
   const stand = useStandConfirm(); // 공부 중 E로 일어나면 "공부를 끝낼까요?" (#558)
   // 채널 표시·입장 대기·친구 채널 창과 따라가기 설정 (#481. 광장 화면과 같이 씀)
-  const channelUi = useChannelUi({ channel, place: branch.id, seated: seat !== null, count: others.length + 1, showBadge: condition === "visible" });
+  const channelUi = useChannelUi({ channel, place: branch.id, seated: seat !== null, myId: session?.user.id ?? null, showBadge: condition === "visible" });
   useFollowArrival({
     ...channelUi.arrival,
     others,

@@ -5,7 +5,7 @@
 // 이동과 앉기는 useQuickSeat.ts(요청 → 도착한 화면이 빈자리에 앉힘), 고르는 규칙은 quickSeatLogic.ts.
 import { useEffect, useMemo, useState } from 'react'
 import type { CSSProperties, RefObject } from 'react'
-import { useOnline } from '../realtime/onlineContext'
+import { useChannelPeople } from '../realtime/onlineContext'
 import { choosePlace, countByKey, countByPlace, isValidPlace } from './quickSeatLogic'
 import type { QuickPlace } from './quickSeatLogic'
 import { useFavoritePlace, useGoQuickSeat, useOutsideSeated } from './useQuickSeat'
@@ -51,8 +51,8 @@ type Props = {
 }
 
 export function QuickSeatControl({ myId, startRef, banner, onDialogChange }: Props) {
-  const online = useOnline()
-  const onlineCounts = useMemo(() => countByPlace(online, myId), [online, myId]) // 있는 곳(월드·지점)마다 접속한 사람 수
+  const online = useChannelPeople()
+  const onlineCounts = useMemo(() => countByPlace(online, myId), [online, myId]) // 있는 곳(월드·지점)마다 내 채널에 접속한 사람 수 (#643)
   const { favorite, loaded, save } = useFavoritePlace()
   const go = useGoQuickSeat()
   const [open, setOpen] = useState(false)

@@ -44,6 +44,45 @@ export function channelList(channels: ChannelInfo[], mine: number, myRoomCount: 
   return list.sort((a, b) => a.no - b.no)
 }
 
+// ── 채널 인원 (#643) ──────────────────────────────────────────
+// "지금 N명 접속 중", 채널 배지, 채널 목록, 지도·바로 앉기의 장소별 인원을 모두 실시간 접속 목록 하나로 셉니다.
+// 예전에는 접속 중은 사이트 전체(봇 포함), 채널 목록은 서버 현황(봇 없음, 창 열 때만 받음)이라 숫자가 서로 달랐습니다.
+// 봇은 세지 않습니다. 서버 정원에 들어가지 않으니, 세면 들어갈 수 있는 채널이 "가득 참"으로 보입니다(2026-12-02 결정).
+
+// 한 사람이 세어지는 채널. 탭이 여럿이면 장면 탭 먼저, 그다음 나중에 들어온 탭. 일반 페이지에 있어도 마지막 채널로 셉니다.
+// 서버의 채널 인원(relay/src/online.ts 의 members())과 같은 기준입니다.
+export function homeChannel(metas: { channel?: number; scene?: boolean; since?: number }[]): number | null {
+  let best: { channel: number; scene: boolean; since: number } | null = null
+  for (const m of metas) {
+    if (m.channel === undefined) continue
+    const cur = { channel: m.channel, scene: m.scene === true, since: m.since ?? 0 }
+    if (!best || (cur.scene && !best.scene) || (cur.scene === best.scene && cur.since > best.since)) best = cur
+  }
+  return best?.channel ?? null
+}
+
+// 내 채널 사람만. 채널이 없으면(실험 배포, 아직 배정 전) 전부
+export function inChannel<E extends { home: number | null }>(people: Map<string, E>, mine: number | null): Map<string, E> {
+  if (mine === null) return people
+  return new Map([...people].filter(([, p]) => p.home === mine))
+}
+
+type Counted = { home: number | null; bot: boolean }
+
+// 내 채널 인원 (나 포함, 봇 빼고). 채널을 막 옮겨 명단에 아직 내가 반영되지 않았어도 나를 셉니다
+export function headcount(people: Map<string, Counted>, mine: number | null, myId: string | null): number {
+  const here = [...inChannel(people, mine)].filter(([, p]) => !p.bot)
+  return here.length + (myId !== null && !here.some(([id]) => id === myId) ? 1 : 0)
+}
+
+// 채널 목록 숫자. 번호는 서버가 연 목록에 실시간으로 사람이 있는 번호를 더하고, 숫자는 실시간 명단으로 셉니다(봇 빼고)
+export function liveChannels(channels: ChannelInfo[], people: Map<string, Counted>): ChannelInfo[] {
+  const counts = new Map<number, number>()
+  for (const p of people.values()) if (p.home !== null && !p.bot) counts.set(p.home, (counts.get(p.home) ?? 0) + 1)
+  const nos = new Set([...channels.map((c) => c.no), ...counts.keys()])
+  return [...nos].sort((a, b) => a - b).map((no) => ({ no, count: counts.get(no) ?? 0 }))
+}
+
 // 비어 있는 첫 번호. "빈 채널로 옮기기"에 씁니다.
 export function firstEmptyChannel(channels: ChannelInfo[], mine: number): number {
   const used = new Set(channels.filter((c) => c.count > 0).map((c) => c.no))

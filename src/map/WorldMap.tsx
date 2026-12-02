@@ -24,7 +24,7 @@ import { BRANCH_LAYOUTS } from '../space/branches'
 import { KIOSK, SEAT, CHAIR, spotsOf } from '../space/layout'
 import type { Box } from '../space/layout'
 import { MY_SEAT_COLOR } from '../space/MySeatMarker'
-import { useOnline } from '../realtime/onlineContext'
+import { useChannelPeople } from '../realtime/onlineContext'
 import { keyLabel, useKeymap } from '../menu/keymap'
 import { boxToMap, buildWorld, countByPlace, findPlace, toMap, turnWorld } from './mapLogic'
 import type { MapBranch, MapPlace, Rect, WorldLayout } from './mapLogic'
@@ -102,7 +102,7 @@ const FLOWER: Record<PlantKind, string> = { rose: '#e8648c', lavender: '#9b7fd1'
 const ARROW = 1.8 // 내 화살표 길이 (m)
 
 export function WorldMap({ here }: { here?: MapHere }) {
-  const people = useOnline()
+  const people = useChannelPeople() // 내 채널 사람만 (#643)
   const counts = useMemo(() => countByPlace([...people.values()].map((p) => p.place)), [people])
   const keys = useKeymap()
   const where = useMemo(() => (here ? locate(here.place) : null), [here])
