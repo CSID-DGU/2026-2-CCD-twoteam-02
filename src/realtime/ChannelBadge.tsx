@@ -1,34 +1,35 @@
 // 채널 표시와 바꾸기, 전체 상한 대기 안내 (#442).
 // 채널이 1번 하나뿐이면 번호를 보여 주지 않습니다. 사람이 적을 때 괜히 복잡해 보이지 않게 하려는 것입니다.
 import { useState } from 'react'
-import { channelList, crowdOf, firstEmptyChannel } from './channelLogic'
-import type { ChannelInfo, Crowd } from './channelLogic'
+import { channelList, channelView, firstEmptyChannel } from './channelLogic'
+import type { Crowd, LiveChannel } from './channelLogic'
 
 const CROWD_COLOR: Record<Crowd, string> = { quiet: '#4ade80', busy: '#f59e0b', full: '#ef4444' }
 const BAR_WIDTH = 48
 
 type Props = {
   no: number
-  count: number // 내 채널 인원 (나 포함)
-  capacity: number
+  my: { count: number; people: number } // 내 채널 인원 (나 포함). count 는 봇 포함, people 은 실제 사람
+  capacity: number // 서버 정원 (실제 사람). 화면에는 봇 자리를 더해 보입니다(channelView)
   autoFill: number
-  channels: ChannelInfo[]
+  channels: LiveChannel[]
   onOpen: () => void // 창을 열 때 현황을 다시 받는다
   onChange: (no: number) => void
 }
 
-function Bar({ count, autoFill, capacity }: { count: number; autoFill: number; capacity: number }) {
+function Bar({ count, capacity, crowd }: { count: number; capacity: number; crowd: Crowd }) {
   const ratio = capacity > 0 ? Math.min(1, count / capacity) : 0
   return (
     <span style={barBack}>
-      <span style={{ ...barFill, width: BAR_WIDTH * ratio, background: CROWD_COLOR[crowdOf(count, autoFill, capacity)] }} />
+      <span style={{ ...barFill, width: BAR_WIDTH * ratio, background: CROWD_COLOR[crowd] }} />
     </span>
   )
 }
 
-export function ChannelBadge({ no, count, capacity, autoFill, channels, onOpen, onChange }: Props) {
+export function ChannelBadge({ no, my, capacity, autoFill, channels, onOpen, onChange }: Props) {
   const [open, setOpen] = useState(false)
-  const others = channels.filter((c) => c.no !== no && c.count > 0)
+  const others = channels.filter((c) => c.no !== no && c.people > 0) // 봇만 있는 채널은 번호를 드러낼 이유가 아님
+  const mine = channelView(my, capacity, autoFill)
   if (no === 1 && others.length === 0 && !open) {
     // 번호는 숨기되, 다른 채널이 생겼는지 알 수 있게 작은 단추만 둡니다.
     return (
@@ -40,21 +41,24 @@ export function ChannelBadge({ no, count, capacity, autoFill, channels, onOpen, 
   return (
     <div style={box}>
       <button type="button" style={button} onClick={() => { if (!open) onOpen(); setOpen(!open) }} aria-expanded={open}>
-        {no}채널 <Bar count={count} autoFill={autoFill} capacity={capacity} /> {count}/{capacity}
+        {no}채널 <Bar count={my.count} capacity={mine.capacity} crowd={mine.crowd} /> {my.count}/{mine.capacity}
       </button>
       {open && (
         <div style={list}>
-          {channelList(channels, no, count).map((c) => (
-            <button
-              type="button"
-              key={c.no}
-              style={c.no === no ? mineRow : row}
-              disabled={c.no === no || c.count >= capacity}
-              onClick={() => { setOpen(false); onChange(c.no) }}
-            >
-              {c.no}채널 <Bar count={c.count} autoFill={autoFill} capacity={capacity} /> {c.count >= capacity ? '가득 참' : `${c.count}/${capacity}`}
-            </button>
-          ))}
+          {channelList(channels, no, my).map((c) => {
+            const v = channelView(c, capacity, autoFill)
+            return (
+              <button
+                type="button"
+                key={c.no}
+                style={c.no === no ? mineRow : row}
+                disabled={c.no === no || v.full}
+                onClick={() => { setOpen(false); onChange(c.no) }}
+              >
+                {c.no}채널 <Bar count={c.count} capacity={v.capacity} crowd={v.crowd} /> {v.full ? '가득 참' : `${c.count}/${v.capacity}`}
+              </button>
+            )
+          })}
           <button type="button" style={row} onClick={() => { setOpen(false); onChange(firstEmptyChannel(channels, no)) }}>
             빈 채널로 옮기기
           </button>

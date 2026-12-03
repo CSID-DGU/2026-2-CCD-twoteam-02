@@ -26,11 +26,11 @@ type Options = {
 
 export function useChannelUi({ channel, place, seated, myId, showBadge }: Options) {
   const chat = useChat()
-  // 채널 인원 (#643): "지금 N명 접속 중"·배지·목록을 모두 실시간 접속 목록으로 셉니다. 봇은 정원을 차지하지 않아 세지 않습니다.
-  // 채널이 나뉘지 않는 곳(실험 배포)은 전체 인원입니다. 정원 판정은 서버가 하고, 봇은 정원을 차지하지 않습니다.
+  // 채널 인원 (#643, #646): "지금 N명 접속 중"·배지·목록을 모두 실시간 접속 목록으로 셉니다. 숫자에는 봇도 넣고,
+  // 가득 참·빈 채널은 실제 사람으로 판정합니다(channelLogic). 채널이 나뉘지 않는 곳(실험 배포)은 전체 인원입니다.
   const people = useOnline()
   const mine = channel.split ? channel.no : null
-  const count = headcount(people, mine, myId)
+  const my = headcount(people, mine, myId)
   const channels = useMemo(() => liveChannels(channel.channels, people), [channel.channels, people])
   const [ask, setAsk] = useState<Ask | null>(null)
 
@@ -66,12 +66,12 @@ export function useChannelUi({ channel, place, seated, myId, showBadge }: Option
   const overlay: ReactNode = (
     <>
       {showBadge && channel.split && channel.room && !seated && (
-        <ChannelBadge no={channel.no} count={count} capacity={channel.capacity} autoFill={channel.autoFill} channels={channels} onOpen={() => void channel.refresh()} onChange={channel.changeTo} />
+        <ChannelBadge no={channel.no} my={my} capacity={channel.capacity} autoFill={channel.autoFill} channels={channels} onOpen={() => void channel.refresh()} onChange={channel.changeTo} />
       )}
       {channel.waiting && <ChannelWaiting total={channel.total} totalCapacity={channel.totalCapacity} />}
       {ask && <ChannelFollowAsk no={ask.no} reason={ask.reason} onYes={() => moveToFriend(ask)} onNo={() => setAsk(null)} />}
     </>
   )
 
-  return { arrival, overlay, count }
+  return { arrival, overlay, count: my.count }
 }
