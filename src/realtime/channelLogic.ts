@@ -37,17 +37,18 @@ export function parseReply(raw: unknown): ChannelReply | null {
   return { ...(r as ChannelReply), full: r.full === true, autoFill: Number.isFinite(r.autoFill) ? (r.autoFill as number) : (r.capacity as number) }
 }
 
-// 채널 목록: 서버가 준 목록에 내 채널은 지금 방 인원으로 덮어씁니다(서버 현황은 창을 열 때 받은 값이라 늦을 수 있음).
-export function channelList(channels: ChannelInfo[], mine: number, myRoomCount: number): ChannelInfo[] {
-  const list = channels.filter((c) => c.no !== mine)
-  list.push({ no: mine, count: myRoomCount })
-  return list.sort((a, b) => a.no - b.no)
-}
 
-// ── 채널 인원 (#643) ──────────────────────────────────────────
+// ── 채널 인원 (#643, #646) ────────────────────────────────────
 // "지금 N명 접속 중", 채널 배지, 채널 목록, 지도·바로 앉기의 장소별 인원을 모두 실시간 접속 목록 하나로 셉니다.
-// 예전에는 접속 중은 사이트 전체(봇 포함), 채널 목록은 서버 현황(봇 없음, 창 열 때만 받음)이라 숫자가 서로 달랐습니다.
-// 봇은 세지 않습니다. 서버 정원에 들어가지 않으니, 세면 들어갈 수 있는 채널이 "가득 참"으로 보입니다(2026-12-02 결정).
+// 숫자에는 봇도 넣습니다. 빼면 화면 속 캐릭터 수와 숫자가 달라 봇을 알아채게 됩니다(2026-12-03 결정, #646).
+// 봇은 서버 정원(사람 20)에 들어가지 않으므로, 화면 정원은 봇 자리(CHANNEL_BOT_ROOM)만큼 늘려 보이고
+// "가득 참"·고르기 막기·빈 채널은 서버와 같이 실제 사람 수로 판정합니다.
+// DB 가 채널마다 봇을 20명까지만 두므로(0083 bot_tick 의 c_max_per_channel) 숫자는 40 을 넘지 않습니다.
+export const CHANNEL_BOT_ROOM = 20
+
+// count: 사람 + 봇 (화면 숫자), people: 실제 사람 (가득 참·빈 채널 판정)
+export type LiveChannel = { no: number; count: number; people: number }
+type Tally = { count: number; people: number }
 
 // 한 사람이 세어지는 채널. 탭이 여럿이면 장면 탭 먼저, 그다음 나중에 들어온 탭. 일반 페이지에 있어도 마지막 채널로 셉니다.
 // 서버의 채널 인원(relay/src/online.ts 의 members())과 같은 기준입니다.
@@ -69,23 +70,35 @@ export function inChannel<E extends { home: number | null }>(people: Map<string,
 
 type Counted = { home: number | null; bot: boolean }
 
-// 내 채널 인원 (나 포함, 봇 빼고). 채널을 막 옮겨 명단에 아직 내가 반영되지 않았어도 나를 셉니다
-export function headcount(people: Map<string, Counted>, mine: number | null, myId: string | null): number {
-  const here = [...inChannel(people, mine)].filter(([, p]) => !p.bot)
-  return here.length + (myId !== null && !here.some(([id]) => id === myId) ? 1 : 0)
+// 내 채널 인원 (나 포함). 채널을 막 옮겨 명단에 아직 내가 반영되지 않았어도 나를 셉니다
+export function headcount(people: Map<string, Counted>, mine: number | null, myId: string | null): Tally {
+  const here = [...inChannel(people, mine)]
+  const me = myId !== null && !here.some(([id]) => id === myId) ? 1 : 0
+  return { count: here.length + me, people: here.filter(([, p]) => !p.bot).length + me }
 }
 
-// 채널 목록 숫자. 번호는 서버가 연 목록에 실시간으로 사람이 있는 번호를 더하고, 숫자는 실시간 명단으로 셉니다(봇 빼고)
-export function liveChannels(channels: ChannelInfo[], people: Map<string, Counted>): ChannelInfo[] {
-  const counts = new Map<number, number>()
-  for (const p of people.values()) if (p.home !== null && !p.bot) counts.set(p.home, (counts.get(p.home) ?? 0) + 1)
-  const nos = new Set([...channels.map((c) => c.no), ...counts.keys()])
-  return [...nos].sort((a, b) => a - b).map((no) => ({ no, count: counts.get(no) ?? 0 }))
+// 채널 목록 숫자. 번호는 서버가 연 목록에 실시간으로 누가 있는 번호를 더하고, 숫자는 실시간 명단으로 셉니다
+export function liveChannels(channels: ChannelInfo[], people: Map<string, Counted>): LiveChannel[] {
+  const tally = new Map<number, Tally>()
+  for (const p of people.values()) {
+    if (p.home === null) continue
+    const t = tally.get(p.home) ?? { count: 0, people: 0 }
+    tally.set(p.home, { count: t.count + 1, people: t.people + (p.bot ? 0 : 1) })
+  }
+  const nos = new Set([...channels.map((c) => c.no), ...tally.keys()])
+  return [...nos].sort((a, b) => a - b).map((no) => ({ no, ...(tally.get(no) ?? { count: 0, people: 0 }) }))
 }
 
-// 비어 있는 첫 번호. "빈 채널로 옮기기"에 씁니다.
-export function firstEmptyChannel(channels: ChannelInfo[], mine: number): number {
-  const used = new Set(channels.filter((c) => c.count > 0).map((c) => c.no))
+// 채널 목록: 내 채널은 지금 방 인원으로 덮어씁니다
+export function channelList(channels: LiveChannel[], mine: number, my: Tally): LiveChannel[] {
+  const list = channels.filter((c) => c.no !== mine)
+  list.push({ no: mine, ...my })
+  return list.sort((a, b) => a.no - b.no)
+}
+
+// 비어 있는 첫 번호 (실제 사람이 없는 채널. 봇만 있어도 빈 채널). "빈 채널로 옮기기"에 씁니다.
+export function firstEmptyChannel(channels: LiveChannel[], mine: number): number {
+  const used = new Set(channels.filter((c) => c.people > 0).map((c) => c.no))
   used.add(mine)
   let no = 1
   while (used.has(no)) no++
@@ -97,4 +110,12 @@ export type Crowd = 'quiet' | 'busy' | 'full'
 export function crowdOf(count: number, autoFill: number, capacity: number): Crowd {
   if (count >= capacity) return 'full'
   return count >= autoFill ? 'busy' : 'quiet'
+}
+
+// 채널 하나를 화면에 보이는 모양: 정원은 봇 자리만큼 늘리고, 가득 참은 실제 사람으로.
+// 가득 차지 않았으면 막대도 빨강이 되지 않게 혼잡까지만 둡니다(봇이 늦게 빠져 숫자가 정원에 닿은 동안)
+export function channelView(c: Tally, capacity: number, autoFill: number): { capacity: number; full: boolean; crowd: Crowd } {
+  const full = c.people >= capacity
+  const crowd: Crowd = full ? 'full' : c.count >= autoFill + CHANNEL_BOT_ROOM ? 'busy' : 'quiet'
+  return { capacity: capacity + CHANNEL_BOT_ROOM, full, crowd }
 }

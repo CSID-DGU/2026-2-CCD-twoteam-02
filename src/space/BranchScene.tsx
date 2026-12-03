@@ -328,8 +328,9 @@ function BranchSpace({ branch, info }: { branch: BranchLayout; info: BranchInfo 
   // 같이 공부하는 봇 (#50): DB 가 자리를 잡은 봇을 실제 참여자 목록에 이어 붙입니다. 카페 지점의 1채널에만 앉고, 입구로 들고 납니다.
   // 그래서 빈자리·접속 인원·프로필 창·조준·딱밤이 사람과 똑같이 봇에도 적용됩니다.
   const bots = useBotPeers({
-    enabled: condition === "visible" && isCafe && !isRest && channel.no === 1,
+    enabled: condition === "visible" && isCafe && !isRest,
     slug: branch.id,
+    channel: channel.no,
     spotOf: (seatNumber) => spots.find((s) => s.no === seatNumber),
     exit: branch.spawn,
   });

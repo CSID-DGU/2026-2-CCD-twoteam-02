@@ -13,6 +13,7 @@
 import type { ArmVector, PresenceState } from '../realtime/participants'
 import type { Spot } from '../space/layout'
 
+export const BOT_CHANNELS = 6 // 봇을 두는 채널 1~6 (DB bot_tick 의 c_channels, 0083)
 export const BOT_POLL_MS = 15_000 // 봇 현황을 다시 읽는 간격. 도착 45초 전에 자리를 잡으므로(0075) 걸어 들어오는 모습을 놓치지 않음
 export const BOT_TICK_MS = 250 // 상태를 다시 계산하는 간격 (실제 사람이 위치를 보내는 간격과 같음)
 export const BOT_WALK_SPEED = 2.2 // 걷는 빠르기(m/초). 사람 걷기(4)보다 느긋하게 (실험 봇과 같음)
@@ -34,6 +35,7 @@ export type BotRow = {
   nickname: string
   avatar: unknown // profiles.avatar (avatarFromDb 로 읽음)
   state: BotState
+  channel: number // 앉은(나갔으면 마지막) 채널 1~6 (#646, 0083). 0083 전 응답처럼 없으면 1
   slug: string | null // 지금(쉬는 중이면 마지막) 장소 = 지점 slug, 광장은 plaza
   seat: number | null // DB 좌석 번호
   arriveAt: number | null
@@ -63,6 +65,7 @@ export function parseBotPresence(raw: unknown, localNow: number): BotPresence {
       nickname: r.nickname,
       avatar: r.avatar,
       state: r.state,
+      channel: typeof r.channel === 'number' && Number.isInteger(r.channel) && r.channel >= 1 && r.channel <= BOT_CHANNELS ? r.channel : 1,
       slug: typeof r.slug === 'string' ? r.slug : null,
       seat: typeof r.seat === 'number' ? r.seat : null,
       arriveAt: time(r.arrive_at),
@@ -238,6 +241,6 @@ export function withBots<E>(people: Map<string, E>, presence: BotPresence, toEnt
   if (online.length === 0) return people
   const serverNow = presence.at + presence.offset
   const out = new Map(people)
-  for (const r of online) out.set(r.id, toEntry({ place: botPlace(r.slug!), studying: botStudying(r, serverNow), quiet: false, channel: 1 }))
+  for (const r of online) out.set(r.id, toEntry({ place: botPlace(r.slug!), studying: botStudying(r, serverNow), quiet: false, channel: r.channel }))
   return out
 }
