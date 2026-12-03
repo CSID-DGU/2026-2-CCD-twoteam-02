@@ -245,9 +245,12 @@ revoke execute on function public.set_bot_channel_min(int, int) from public, ano
 grant execute on function public.set_bot_channel_min(int, int) to authenticated;
 
 -- ---------------------------------------------------------------
--- 6. 봇 현황: 채널을 같이 (0075 와 같고 channel 만 더함)
+-- 6. 봇 현황
+--    bot_presence_all(): 새 화면용. 모든 채널 봇을 채널과 같이 돌려준다.
+--    bot_presence(): 예전 화면용. 1채널 봇만 돌려준다. 배포 뒤에도 새로고침하지 않은 탭은 봇의 채널을 몰라
+--      모든 봇을 1채널에 그리므로, 그 탭에는 1채널 봇만 보내 2~6채널 봇이 1채널 자리에 겹쳐 보이지 않게 한다.
 -- ---------------------------------------------------------------
-create or replace function public.bot_presence()
+create function public.bot_presence_all()
 returns jsonb
 language sql
 stable
@@ -263,6 +266,28 @@ as $$
   from public.bot_accounts a
   join public.profiles p on p.id = a.user_id
   where (select enabled from public.bot_settings) and (a.state <> 'off' or a.left_at > now() - interval '1 minute');
+$$;
+
+revoke execute on function public.bot_presence_all() from public, anon;
+grant execute on function public.bot_presence_all() to authenticated;
+
+create or replace function public.bot_presence()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'now', now(),
+    'bots', coalesce(jsonb_agg(jsonb_build_object(
+      'id', a.user_id, 'nickname', p.nickname, 'avatar', p.avatar, 'state', a.state, 'channel', a.channel,
+      'slug', a.slug, 'seat', a.seat_number, 'arrive_at', a.arrive_at, 'until_at', a.until_at, 'left_at', a.left_at
+    )), '[]'::jsonb))
+  from public.bot_accounts a
+  join public.profiles p on p.id = a.user_id
+  where (select enabled from public.bot_settings) and (a.state <> 'off' or a.left_at > now() - interval '1 minute')
+    and coalesce(a.channel, 1) = 1;
 $$;
 
 commit;
