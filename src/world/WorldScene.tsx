@@ -297,8 +297,9 @@ export default function WorldScene({ onEnter, world = PLAZA_WORLD }: Props) {
   // 같이 공부하는 봇 (#50): DB 가 자리를 잡은 봇을 실제 참여자 목록에 이어 붙입니다. 봇은 1채널에만 앉습니다.
   // 그래서 빈자리·접속 인원·프로필 창·조준·딱밤이 사람과 똑같이 봇에도 적용됩니다.
   const bots = useBotPeers({
-    enabled: condition === 'visible' && channel.no === 1,
+    enabled: condition === 'visible',
     slug: world.study.slug,
+    channel: channel.no,
     spotOf: (seatNumber) => BENCH_SPOTS.find((s) => s.no === BENCH_SEAT_BASE + seatNumber),
   })
   const others = useMemo(() => (bots.others.length === 0 ? real.others : [...real.others, ...bots.others]), [real.others, bots.others])

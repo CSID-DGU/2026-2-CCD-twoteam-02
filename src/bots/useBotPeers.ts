@@ -20,18 +20,20 @@ export function useBotPeers({
   slug,
   spotOf,
   exit = null,
+  channel,
 }: {
-  enabled: boolean // 이 장면에 봇을 그릴지 (공부 장소이고 1채널이고 다른 참여자가 보이는 화면)
+  enabled: boolean // 이 장면에 봇을 그릴지 (공부 장소이고 다른 참여자가 보이는 화면)
   slug: string // 이 장면의 DB 지점 slug (광장은 plaza)
   spotOf: (seatNumber: number) => Spot | undefined // DB 좌석 번호 → 이 장면의 자리
   exit?: P2 | null // 걸어 나가고 들어오는 곳 (지점은 입구). 없으면 자리 뒤
+  channel: number // 내 채널. 이 채널에 앉은 봇만 그립니다 (#646)
 }): { others: Participant[]; live: LiveStates } {
   const presence = useBotPresence(enabled)
   const [live] = useState(createLiveStates)
   const [others, setOthers] = useState<{ key: string; list: Participant[] }>({ key: '', list: NO_ONE })
-  const input = useRef({ presence, slug, spotOf, exit })
+  const input = useRef({ presence, slug, spotOf, exit, channel })
   useEffect(() => {
-    input.current = { presence, slug, spotOf, exit }
+    input.current = { presence, slug, spotOf, exit, channel }
   })
 
   useEffect(() => {
@@ -39,11 +41,11 @@ export function useBotPeers({
     const looks = new Map<string, string>() // 봇 → 차림 키 (한 번만 만듦)
     let shown = new Set<string>()
     const tick = () => {
-      const { presence, slug, spotOf, exit } = input.current
+      const { presence, slug, spotOf, exit, channel } = input.current
       const serverNow = Date.now() + presence.offset
       const list: Participant[] = []
       for (const row of presence.rows) {
-        if (row.slug !== slug || row.seat === null) continue
+        if (row.channel !== channel || row.slug !== slug || row.seat === null) continue
         const spot = spotOf(row.seat)
         if (!spot) continue
         const state = botPresenceState(row, spot, exit, serverNow)
