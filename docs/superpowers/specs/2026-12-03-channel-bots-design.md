@@ -55,7 +55,7 @@
 ### 봇 설정
 
 - `bot_channel_settings (channel smallint primary key check 1~6, min_bots int not null default 5 check 0~20)`. 1~6번 줄을 넣어 둔다.
-- `set_bot_channel_min(p_channel int, p_min int)`: 팀만(`is_team`). 바꾸면 바로 `bot_tick()`을 한 번 돈다.
+- `set_bot_channel_min(p_channel int, p_min int)`: 팀만(`is_team`). 바꾸면 바로 `bot_tick()`을 한 번 돈다. 그래도 그 채널에 공식보다 많으면 공부 중인 봇도 바로 내보낸다(`0085`, 2026-12-03 화면 확인 뒤 결정: 관리자가 줄였는데 숫자가 몇 시간 안 맞으면 헷갈림). 사람이 줄 때(예약 작업)는 공부를 마치고 나간다.
 - `bot_settings.target`·`drift`는 더 쓰지 않는다. 칸은 남겨 둔다(지우면 옛 화면의 설정 읽기가 깨짐). `set_bots_target`은 남겨 두되 화면에서 부르지 않는다.
 - 상수 `BOT_CHANNELS = 6`, `BOT_MAX_PER_CHANNEL = 20`, `BOT_PER_PERSON = 2`. relay의 `BASE_CHANNELS`, `CHANNEL_CAPACITY`와 맞춰야 한다고 주석을 단다.
 
