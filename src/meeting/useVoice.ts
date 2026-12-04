@@ -15,12 +15,13 @@ export function useSignalPort() {
   return useRef<SignalPort>({ receive: () => {}, send: null })
 }
 
-// presentKey: 회의 방에 있는 다른 참석자 계정 번호를 쉼표로 이은 값
+// presentKey: 회의 방에 있는 다른 참석자를 '계정번호:1'(영상 통로를 아는 화면, #305) 또는 '계정번호:0' 으로 적어 쉼표로 이은 값
 export function useVoice(myId: string, presentKey: string, signalRef: RefObject<SignalPort>) {
   const mesh = useRef<VoiceMesh | null>(null)
   const [micOn, setMicOn] = useState(false)
   const [speaking, setSpeaking] = useState<Set<string>>(() => new Set())
   const [blocked, setBlocked] = useState(false)
+  const [videos, setVideos] = useState<Map<string, MediaStream>>(() => new Map()) // 상대가 보내온 화면 영상 (#305)
 
   // 회의에 있는 동안 하나의 연결 묶음을 둡니다. 나가면(화면이 사라지면) 모두 끊고 마이크도 끕니다.
   useEffect(() => {
@@ -31,6 +32,7 @@ export function useVoice(myId: string, presentKey: string, signalRef: RefObject<
       () => {
         setSpeaking(new Set(m.speaking))
         setBlocked(m.blocked)
+        setVideos(new Map(m.videos))
       },
     )
     mesh.current = m
@@ -44,11 +46,18 @@ export function useVoice(myId: string, presentKey: string, signalRef: RefObject<
       m.close()
       mesh.current = null
       setMicOn(false)
+      setVideos(new Map())
     }
   }, [myId, signalRef])
 
   useEffect(() => {
-    mesh.current?.setPeople(presentKey ? presentKey.split(',') : [])
+    const people = presentKey
+      ? presentKey.split(',').map((item) => {
+          const [id, video] = item.split(':')
+          return { id, video: video === '1' }
+        })
+      : []
+    mesh.current?.setPeople(people)
   }, [presentKey])
 
   // 마이크 켜기·끄기. 실패하면 안내 문구를 돌려줍니다(성공하면 '').
@@ -80,5 +89,10 @@ export function useVoice(myId: string, presentKey: string, signalRef: RefObject<
 
   const unlock = useCallback(() => mesh.current?.unlock(), [])
 
-  return { micOn, setMic, speaking, blocked, unlock }
+  // 화면 공유 영상을 모든 연결에 끼우거나(track) 뺍니다(null). 공유 화면을 얻는 일은 useScreenShare 가 합니다.
+  const setScreenTrack = useCallback(async (track: MediaStreamTrack | null) => {
+    await mesh.current?.setScreenTrack(track)
+  }, [])
+
+  return { micOn, setMic, speaking, blocked, unlock, videos, setScreenTrack }
 }

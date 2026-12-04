@@ -3,7 +3,7 @@
 // 지점 테마(theme.ts)의 바닥·벽·천장 색, 조명, 문 모양, 가구 색은 그대로 쓰고,
 // 자리가 정해진 소품(조명·러그·화분·액자 등)은 지점 배치가 16×16m 기준이라 회의실 자리로 다시 놓습니다.
 //   - 천장 조명: 지점에 있는 종류만, 테이블 위(둥근 전구 4개·간접조명 고리·버섯 조명) 또는 가운데 팬 + 구석 펜던트
-//   - 러그: 테이블 밑에 깔고, 화분·올리브 나무: 북쪽 구석(문 반대쪽), 액자: 북쪽 벽
+//   - 러그: 테이블 밑에 깔고, 화분·올리브 나무: 북쪽 구석(문 반대쪽), 액자: 서쪽·동쪽 벽 (북쪽 벽은 TV, #305)
 //   - 부스·바·물길·선반·메뉴판처럼 큰 소품은 회의실에 넣지 않습니다.
 // 이렇게 만든 테마를 지점처럼 Decor 에 넘겨 그리고, 화분·나무는 decorBoxes 로 부딪히게 합니다.
 import type { BranchTheme } from '../space/theme'
@@ -58,7 +58,8 @@ export function meetingRoomTheme(theme: BranchTheme | undefined, capacity: numbe
     planters: planter ? [{ ...planter, x: CORNER, z: -CORNER, w: 1.1, d: 1.1 }] : undefined,
     tree: theme.tree && { ...theme.tree, x: -CORNER, z: -CORNER, height: Math.min(theme.tree.height, height - 0.4) },
     mushrooms: theme.mushrooms?.length ? [{ x: 0, z: 0, y: MEETING_TABLE_H, light: true }] : undefined,
-    frames: theme.frames?.slice(0, 2).map((f, i, all) => ({ ...f, x: all.length > 1 ? (i ? 1.6 : -1.6) : 0, z: -4, face: 's' as const })),
+    // 액자: 북쪽 벽에는 화면 공유 TV 가 있어(#305) 서쪽·동쪽 벽 가운데에 하나씩 겁니다.
+    frames: theme.frames?.slice(0, 2).map((f, i) => (i ? { ...f, x: 4, z: 0, face: 'w' as const } : { ...f, x: -4, z: 0, face: 'e' as const })),
   }
 }
 

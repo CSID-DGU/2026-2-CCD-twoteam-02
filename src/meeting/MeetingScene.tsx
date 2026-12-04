@@ -3,13 +3,14 @@
 // 회의를 만들 때 정한 인원만큼 원형 테이블 둘레에 의자가 놓여 있습니다(meetingLogic).
 // 들어오면 남쪽 문 앞에 서 있고, 지점처럼 걸어 다니다(WASD, V 로 1인칭·위에서 보기) 빈 의자에서 E 를 누르면 앉습니다.
 // 앉기 전에 DB 에 의자를 잡아 봅니다(sit_meeting_seat, 0022). 두 사람이 동시에 눌러도 한 명만 앉습니다(솔카페 자리와 같은 방식).
-// 앉아 있는 동안만 웹캠 트래킹(고개·눈·팔)을 켜서 오른쪽 아래 내 모습 화면에 보이고, 다른 참석자에게도 보냅니다.
+// 앉아 있는 동안(그리고 크게 보기를 연 동안, #305) 웹캠 트래킹(고개·눈·팔)을 켜서 오른쪽 아래 내 모습 화면에 보이고, 다른 참석자에게도 보냅니다.
 // 회의실에서는 공부 타이머·집중 판정을 하지 않습니다.
 // 문 앞에서 E, 또는 L(어디서든)을 누르면 회의에서 나가고 지점 회의실 문 앞으로 돌아갑니다.
 // 친구(F) 창에서 친구를 이 회의에 초대합니다(#45). 내 기록(R)·내 프로필(P)·설정(O) 창도 지점처럼 단축키로 열립니다.
 // 방장(👑, 0023): 방장이 나가면 회의가 모두에게 끝납니다. 나가기 전에 다른 참석자에게 방장을 넘길 수 있습니다.
 // 회의가 끝나면(방장이 끝냄, 오래 끊겨 내보내짐) 안내를 보여 주고 잠시 뒤 지점 회의실 문 앞으로 돌아갑니다.
 // 음성(#46): 같은 회의 사람끼리 브라우저로 직접 목소리를 주고받습니다(useVoice). 마이크는 기본으로 꺼져 있고 M 으로 켭니다.
+// 화면 공유(#305): 한 명이 고른 화면을 같은 연결로 보내 북쪽 벽 TV 에 띄우고, H 로 줌처럼 크게 봅니다(공유 화면 + 움직이는 얼굴 칸).
 // 생김새는 들어온 지점의 테마를 따릅니다(#57): 바닥·벽·천장·조명·문·테이블·의자와 작은 소품 (meetingTheme.ts, MeetingDecor.tsx)
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
@@ -56,6 +57,15 @@ import { useMyTitle } from '../level/useMyTitle'
 import { sharedLevel } from '../level/levelLogic'
 import { useMeeting } from './useMeeting'
 import { useSignalPort, useVoice } from './useVoice'
+import { SCREEN_SHARE_SUPPORTED, useScreenShare } from './useScreenShare'
+import { currentSharer, shouldYield } from './screenLogic'
+import { MeetingTV } from './MeetingTV'
+import { BigScreen } from './BigScreen'
+import type { TilePerson } from './BigScreen'
+import { FaceTiles } from './FaceTiles'
+import type { TileModel } from './FaceTiles'
+import { workerInterval } from '../lib/workerInterval'
+import { SEND_INTERVAL_MS } from '../realtime/participants'
 import type { MeetingInfo, MeetingPerson } from './useMeeting'
 import { OpsFpsProbe } from '../ops/OpsFpsProbe'
 
@@ -70,6 +80,9 @@ const MESSAGE_MS = 4000 // 잠깐 보여 줄 안내(다른 사람이 먼저 앉�
 const ENDED_RETURN_MS = 3000 // 회의가 끝났다는 안내를 보여 준 뒤 지점으로 돌아가기까지
 const ELAPSED_TICK_MS = 1000 // 회의 진행 시간(초까지)을 다시 계산하는 간격
 const VOICE_NOTICE_KEY = 'dooteum.voiceNoticeSeen' // 처음 마이크를 켤 때 보여 주는 안내를 봤는지 (이 브라우저에 기억)
+const SCREEN_NOTICE_KEY = 'dooteum.screenNoticeSeen' // 처음 화면을 공유할 때 보여 주는 안내를 봤는지 (#305)
+// 버튼을 눌러도 포커스가 버튼에 남지 않게 합니다. 남으면 나중에 Enter(채팅)·Space 가 그 버튼을 다시 눌러 공유가 꺼질 수 있음 (#305)
+const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault()
 
 export function MeetingScene() {
   const { id } = useParams()
@@ -91,7 +104,8 @@ function MeetingRoom({ meetingId, myId, slug }: { meetingId: number; myId: strin
   const chatPort = useChatPort() // 같은 회의 방으로 회의 채팅도 주고받습니다 (#298)
   const { others, live } = useParticipants(`meeting:${meetingId}`, me, true, signalRef, chatPort)
   useMeetingChat(meetingId, others, chatPort) // 채팅창 Tab 목록에 [회의]
-  const voice = useVoice(myId, others.map((o) => o.userId).sort().join(','), signalRef)
+  // 상대가 영상 통로를 아는 화면이면 ':1' (#305). 옛 화면에는 영상 통로를 만들지 않아 음성이 그대로 이어집니다.
+  const voice = useVoice(myId, others.map((o) => `${o.userId}:${o.scr ? 1 : 0}`).sort().join(','), signalRef)
   // 다시 읽기 신호: 내가 방장을 넘기면 1 올려 다른 참석자에게 보내고(PresenceState.sync), 나도 다시 읽습니다.
   const [sync, setSync] = useState(0)
   const bumpSync = useCallback(() => setSync((n) => n + 1), [])
@@ -183,10 +197,14 @@ function MeetingSpace({ info, people, others, live, meetingId, myId, meRef, sync
   const [locked, setLocked] = useState(false) // 1인칭에서 마우스가 잠겨 있는지
   const [message, setMessage] = useState('')
   const [voiceNotice, setVoiceNotice] = useState(false) // 처음 마이크를 켤 때의 안내 창
+  const [screenNotice, setScreenNotice] = useState(false) // 처음 화면을 공유할 때의 안내 창 (#305)
+  const [bigFor, setBigFor] = useState<string | null>(null) // 크게 보기를 연 공유('계정번호:시작시각'). 그 공유가 끝나면 저절로 닫힘 (#305)
+  const share = useScreenShare(voice.setScreenTrack)
+  const tileSlots = useRef(new Map<string, HTMLElement>()) // 크게 보기의 얼굴 칸 자리 (BigScreen → FaceTiles)
   // 지점 위 창과 같은 창(친구·내 기록·프로필·설정). 친구 창에는 "회의에 초대" 버튼이 보입니다.
   const [panel, setPanel] = useState<PanelView | null>(null)
   const [leaveAsk, setLeaveAsk] = useState(false) // 방장이 나가려 할 때 묻는 창
-  const panelOpen = panel !== null || leaveAsk || voiceNotice // 창이 떠 있으면 캐릭터·시점·단축키를 멈춥니다
+  const panelOpen = panel !== null || leaveAsk || voiceNotice || screenNotice // 창이 떠 있으면 캐릭터·시점·단축키를 멈춥니다
   const isHost = info.hostId === myId
   const pos = useRef({ x: MEETING_ROOM.spawn.x, z: MEETING_ROOM.spawn.z })
   const heading = useRef(ARRIVAL_HEADING) // 1인칭에서 바라보는 방향
@@ -234,6 +252,60 @@ function MeetingSpace({ info, people, others, live, meetingId, myId, meRef, sync
   const micOf = (id: string) => (id === myId ? voice.micOn : others.find((o) => o.userId === id)?.mic === true)
   const voiceMark = (id: string) => (voice.speaking.has(id) ? '🔊 ' : micOf(id) ? '' : '🔇 ')
 
+  // 화면 공유 (#305). 누가 공유 중인지는 각자 보내는 상태(screen)로 알고, 여럿이면 먼저 시작한 사람입니다.
+  const sharer = currentSharer([...others, ...(share.since === null ? [] : [{ userId: myId, screen: share.since }])])
+  const nameOf = (id: string) => people.find((p) => p.userId === id)?.nickname ?? others.find((o) => o.userId === id)?.nickname ?? '누군가'
+  const sharerName = sharer ? (sharer.userId === myId ? '나' : nameOf(sharer.userId)) : ''
+  const screenStream = !sharer ? null : sharer.userId === myId ? share.localStream : (voice.videos.get(sharer.userId) ?? null)
+  const sharerKey = sharer ? `${sharer.userId}:${sharer.since}` : null
+  const bigOpen = sharerKey !== null && bigFor === sharerKey // 공유가 끝나거나 바뀌면 저절로 닫힘
+  // 웹캠 트래킹을 켤지: 의자에 앉아 있거나, 크게 보기를 연 동안 (서 있어도 얼굴 칸이 움직이게, #305)
+  const trackingOn = seat !== null || bigOpen
+  const frozen = panelOpen || bigOpen // 크게 보기 중에도 걷기·둘러보기는 멈춥니다(마이크·나가기 키는 됨)
+  const setBigOpen = (open: boolean) => setBigFor(open ? sharerKey : null)
+  // 둘이 거의 동시에 시작했으면 늦게 시작한 내가 멈춥니다.
+  const yieldTo = share.since === null ? null : shouldYield(myId, share.since, others)
+  const yieldName = yieldTo ? nameOf(yieldTo.userId) : null
+  const stopShare = share.stop
+  useEffect(() => {
+    if (!yieldName) return
+    // 받은 상태를 그린 뒤에 멈춥니다(그리는 도중에 상태를 바꾸지 않게 다음 차례로 미룸).
+    const t = setTimeout(() => {
+      stopShare()
+      setMessage(`${yieldName} 님이 먼저 공유했어요.`)
+    }, 0)
+    return () => clearTimeout(t)
+  }, [yieldName, stopShare])
+  // 다른 사람이 공유를 시작하면 아래 안내 줄에 잠깐 알려 줍니다.
+  const otherSharerName = sharer && sharer.userId !== myId ? nameOf(sharer.userId) : null
+  useEffect(() => {
+    if (!otherSharerName) return
+    const t = setTimeout(() => setMessage(`${otherSharerName} 님이 화면을 공유해요 · ${keyLabel(getKeymap().screen)} 크게 보기`), 0)
+    return () => clearTimeout(t)
+  }, [otherSharerName, sharerKey])
+
+  // 화면 공유 버튼. 처음 공유할 때는 화면이 어떻게 전달되는지 한 번 알려 줍니다.
+  const startShare = async () => {
+    // 공유 창을 고르는 사이 다른 사람이 공유를 시작했으면 고른 화면을 버립니다(먼저 공유하던 사람이 밀려나지 않게).
+    const error = await share.start(() => (otherSharer.current ?? null) !== null)
+    if (error) setMessage(error)
+  }
+  const toggleShare = () => {
+    if (share.since !== null) return share.stop()
+    if (sharer) return
+    let seen = false
+    try {
+      seen = localStorage.getItem(SCREEN_NOTICE_KEY) === '1'
+    } catch {
+      // 기억하지 못하면 매번 안내합니다.
+    }
+    if (seen) void startShare()
+    else setScreenNotice(true)
+  }
+  const openBig = () => {
+    if (sharer) setBigOpen(true)
+  }
+
   // 마이크 켜기·끄기 (버튼·M). 처음 켤 때는 목소리가 어떻게 전달되는지 한 번 알려 줍니다.
   const turnMic = async (on: boolean) => {
     const error = await voice.setMic(on)
@@ -268,7 +340,14 @@ function MeetingSpace({ info, people, others, live, meetingId, myId, meRef, sync
     pos.current.x = x
     pos.current.z = z
     bodyHeading.current = h
-    const tracking = seat === null ? null : myTracking.current
+    buildMyState()
+  }
+  // 보낼 내 상태를 지금 위치·트래킹으로 새로 만듭니다. 회의 탭이 뒤에 있어 화면을 그리지 않는 동안에도(공유한 자료 창을 보는 중)
+  // 아래 타이머가 불러, 고개·입이 다른 사람 화면에서 계속 움직입니다(#305).
+  const buildMyState = () => {
+    const { x, z } = pos.current
+    const h = bodyHeading.current
+    const tracking = trackingOn ? myTracking.current : null
     const face = tracking?.face.current ?? null
     const angles = face ? headAngles(face, false) : null
     myEyesClosed.current = face ? nextEyesClosed(myEyesClosed.current, face) : false
@@ -288,6 +367,8 @@ function MeetingSpace({ info, people, others, live, meetingId, myId, meRef, sync
       ...(emote.current.jump ? { jump: emote.current.jump } : {}), // 점프 번호
       ...(sync ? { sync } : {}),
       mic: voice.micOn, // 다른 사람 목록에 🔇 표시 (#46)
+      scr: 1, // 영상 통로를 아는 화면 (#305)
+      ...(share.since === null ? {} : { screen: share.since }), // 화면 공유 중 (#305)
       ...(myLv ? { lv: myLv } : {}), // 칭호 (공개 범위 '모두'일 때만)
     }
   }
@@ -295,22 +376,40 @@ function MeetingSpace({ info, people, others, live, meetingId, myId, meRef, sync
   // V(설정에서 바꿈): 위에서 보기 ↔ 1인칭 / L: 어디서든 회의 나가기. 창이 떠 있으면 쓰지 않습니다.
   const leaveKey = useRef(requestLeave) // 키 처리는 한 번만 걸고, 누른 순간의 최신 나가기·마이크를 부릅니다.
   const micKey = useRef(toggleMic)
+  const bigKey = useRef(openBig)
+  const stateTick = useRef(buildMyState)
+  const otherSharer = useRef<string | null>(null) // 지금 공유 중인 다른 사람 (공유 창을 닫은 순간에 확인)
   useEffect(() => {
+    otherSharer.current = sharer && sharer.userId !== myId ? sharer.userId : null
     leaveKey.current = requestLeave
     micKey.current = toggleMic
+    bigKey.current = openBig
+    stateTick.current = buildMyState
   })
+  // 회의 탭이 숨어 있는 동안에도 보낼 상태를 새로 만듭니다(화면을 그리지 않아 handleMove 가 불리지 않음).
+  // 숨은 탭에서는 setInterval 이 늦춰지므로 워커 타이머를 씁니다(트래킹·상태 보내기와 같음).
+  useEffect(
+    () =>
+      workerInterval(SEND_INTERVAL_MS, () => {
+        if (document.hidden) stateTick.current()
+      }),
+    [],
+  )
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || panelOpen) return
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+      // 크게 보기 중: Esc·H 로 닫고, 시점 바꾸기는 쓰지 않습니다. 마이크·나가기는 그대로입니다.
+      if (bigOpen && (e.code === 'Escape' || e.code === getKeymap().screen)) return setBigFor(null)
+      if (!bigOpen && e.code === getKeymap().screen) bigKey.current()
       // 앉아 있으면 좌석 카메라(SeatCamera)가 같은 키로 좌석 시점을 바꿉니다(#436).
-      if (e.code === getKeymap().view && seat === null) setView((v) => (v === 'top' ? 'first' : 'top'))
+      if (e.code === getKeymap().view && seat === null && !bigOpen) setView((v) => (v === 'top' ? 'first' : 'top'))
       if (e.code === getKeymap().lobby) leaveKey.current()
       if (e.code === getKeymap().mic) micKey.current()
     }
     window.addEventListener('keydown', down)
     return () => window.removeEventListener('keydown', down)
-  }, [setView, panelOpen, seat])
+  }, [setView, panelOpen, seat, bigOpen])
   // R·F·P·O: 지점과 같은 창 단축키 (같은 키를 다시 누르면 닫힘). 방장 나가기 창이 떠 있으면 쓰지 않습니다.
   useMenuShortcuts({ myId, panel, setPanel, disabled: leaveAsk })
 
@@ -323,6 +422,7 @@ function MeetingSpace({ info, people, others, live, meetingId, myId, meRef, sync
     lobby: keyLabel(keymap.lobby),
     friends: keyLabel(keymap.friends),
     mic: keyLabel(keymap.mic),
+    screen: keyLabel(keymap.screen),
   }
   const viewHint = view === 'top' ? `${K.view} 1인칭으로` : locked ? `Esc 커서 보이기 · ${K.view} 위에서 보기` : `클릭해서 둘러보기 · ${K.view} 위에서 보기`
   const hint = panelOpen
@@ -339,15 +439,29 @@ function MeetingSpace({ info, people, others, live, meetingId, myId, meRef, sync
   const seatChair = chairs.find((c) => c.no === seat)
   const seatView = useSeatView() // 앉았을 때 시점 (#436). 3인칭이면 내 캐릭터를 앉은 모습으로 그림
 
+  // 크게 보기의 얼굴 칸 (#305): 지금 방에 있는 사람(나 포함). 칸마다 그 사람 차림으로 내 모습 화면처럼 그림
+  const tileModels: TileModel[] = people.flatMap((p) => {
+    const model = p.userId === myId ? myModel : others.find((o) => o.userId === p.userId)?.model
+    return model ? [{ userId: p.userId, model }] : []
+  })
+  const tilePeople: TilePerson[] = people.map((p) => ({
+    userId: p.userId,
+    nickname: p.nickname,
+    host: p.userId === info.hostId,
+    micOff: !micOf(p.userId),
+    speaking: voice.speaking.has(p.userId),
+    me: p.userId === myId,
+  }))
+
   return (
     <>
       <Canvas>
         <OpsFpsProbe place="meeting" />
         {seatChair ? (
-          <SeatCamera key={seatChair.no} spot={seatChair} onArrive={() => {}} paused={panelOpen} walls={MEETING_ROOM.walls} />
+          <SeatCamera key={seatChair.no} spot={seatChair} onArrive={() => {}} paused={frozen} walls={MEETING_ROOM.walls} />
         ) : view === 'first' ? (
           <>
-            <WalkCamera posRef={pos} headingRef={heading} paused={panelOpen} onLockChange={setLocked} emoteRef={emote} suspendLookRef={suspendLook} />
+            <WalkCamera posRef={pos} headingRef={heading} paused={frozen} onLockChange={setLocked} emoteRef={emote} suspendLookRef={suspendLook} />
           </>
         ) : (
           <TopDownCamera area={MEETING_ROOM.size} />
@@ -381,6 +495,11 @@ function MeetingSpace({ info, people, others, live, meetingId, myId, meRef, sync
           </>
         )}
 
+        {/* 화면 공유 TV (#305): 북쪽 벽. 누르면 크게 보기 */}
+        <MeetingTV stream={screenStream} waiting={sharer !== null} onOpen={openBig} />
+        {/* 크게 보기 중에는 회의실 화면 대신 얼굴 칸만 그립니다 */}
+        {bigOpen && <FaceTiles people={tileModels} myId={myId} meRef={meRef} live={live} slots={tileSlots} />}
+
         {/* 원형 테이블: 회의 인원에 맞춘 크기. 의자는 지점 의자 모양 (가까이·내 의자는 주황) */}
         <MeetingTable radius={radius} theme={theme} />
         {chairs.map((c) => (
@@ -406,7 +525,7 @@ function MeetingSpace({ info, people, others, live, meetingId, myId, meRef, sync
             emoteRef={emote}
             spots={freeChairs}
             kiosk={NO_KIOSK}
-            frozen={panelOpen}
+            frozen={frozen}
             onNear={setNear}
             onSeat={handleSeat}
             onNearKiosk={() => {}}
@@ -422,7 +541,7 @@ function MeetingSpace({ info, people, others, live, meetingId, myId, meRef, sync
           />
         )}
       </Canvas>
-      {seatChair && <SeatViewButton />}
+      {seatChair && !bigOpen && <SeatViewButton />}
 
       {/* 회의 이름과 참석자. 방장에게는 다른 사람 옆에 "방장 넘기기" 버튼이 보입니다. */}
       <div style={styles.info}>
@@ -452,13 +571,30 @@ function MeetingSpace({ info, people, others, live, meetingId, myId, meRef, sync
           </div>
         ))}
       </div>
-      <div style={styles.corner}>
+      {/* 크게 보기 중에는 얼굴 칸 자리와 겹치므로 숨깁니다(같은 일은 크게 보기 아래 버튼과 단축키로) */}
+      <div style={{ ...styles.corner, ...(bigOpen ? { display: 'none' } : {}) }}>
         <button type="button" style={styles.leave} onClick={requestLeave}>
           회의 나가기 ({K.lobby})
         </button>
         <button type="button" style={voice.micOn ? styles.micOn : styles.friends} onClick={toggleMic}>
           {voice.micOn ? `🎤 마이크 끄기 (${K.mic})` : `🔇 마이크 켜기 (${K.mic})`}
         </button>
+        {SCREEN_SHARE_SUPPORTED && (
+          <button
+            type="button"
+            style={share.since !== null ? styles.micOn : styles.friends}
+            disabled={share.since === null && sharer !== null}
+            onMouseDown={keepFocus}
+            onClick={toggleShare}
+          >
+            {share.since !== null ? '🖥 공유 끝내기' : sharer ? `🖥 ${sharerName} 님이 공유 중` : '🖥 화면 공유'}
+          </button>
+        )}
+        {sharer && (
+          <button type="button" style={styles.friends} onMouseDown={keepFocus} onClick={openBig}>
+            ⛶ 크게 보기 ({K.screen})
+          </button>
+        )}
         <button type="button" style={styles.friends} onClick={() => setPanel(panel?.kind === 'friends' ? null : { kind: 'friends' })}>
           친구 초대 ({K.friends})
         </button>
@@ -469,11 +605,25 @@ function MeetingSpace({ info, people, others, live, meetingId, myId, meRef, sync
           </button>
         )}
       </div>
-      {hint && <div style={styles.hint}>{hint}</div>}
-      {/* 앉아 있는 동안만 웹캠 트래킹과 오른쪽 아래 내 모습 화면 */}
-      {seat !== null && <SeatedTracking onTracking={handleTracking} />}
+      {hint && !bigOpen && <div style={styles.hint}>{hint}</div>}
+      {/* 웹캠 트래킹과 오른쪽 아래 내 모습 화면: 앉아 있거나, 크게 보기를 연 동안(서 있어도 얼굴 칸이 움직이게, #305).
+          크게 보기 중에는 내 모습 화면만 가립니다(트래킹은 계속 돌고, 카메라 허락 창은 보임) */}
+      {trackingOn && <SeatedTracking onTracking={handleTracking} hideView={bigOpen} />}
       {/* 감정표현: 서 있을 때만 (지점과 같음) */}
-      <EmoteControls emoteRef={emote} suspendLookRef={suspendLook} disabled={seat !== null || panelOpen} />
+      <EmoteControls emoteRef={emote} suspendLookRef={suspendLook} disabled={seat !== null || frozen} />
+      {bigOpen && sharer && (
+        <BigScreen
+          stream={screenStream}
+          sharerName={sharerName}
+          people={tilePeople}
+          slots={tileSlots}
+          micOn={voice.micOn}
+          onMic={toggleMic}
+          onClose={() => setBigOpen(false)}
+          closeKey={K.screen}
+          micKey={K.mic}
+        />
+      )}
       {/* key: 단축키로 다른 창으로 바꾸면 새 창으로 엽니다 */}
       {panel && (
         <InfoPanel
@@ -508,6 +658,34 @@ function MeetingSpace({ info, people, others, live, meetingId, myId, meRef, sync
               마이크 켜기
             </button>
             <button type="button" style={styles.ghost} onClick={() => setVoiceNotice(false)}>
+              취소
+            </button>
+          </div>
+        </div>
+      )}
+      {screenNotice && (
+        // 처음 화면을 공유할 때 한 번: 화면이 어떻게 전달되는지 알려 줍니다 (#305)
+        <div style={styles.backdrop} onClick={() => setScreenNotice(false)}>
+          <div style={styles.dialog} onClick={(e) => e.stopPropagation()}>
+            <p style={{ margin: 0 }}>
+              고른 창이나 탭의 화면이 이 회의에 있는 사람에게만 브라우저끼리 바로 전달돼요. 서버를 거치지 않고, 녹화하거나 저장하지 않아요.
+            </p>
+            <button
+              type="button"
+              style={styles.confirm}
+              onClick={() => {
+                try {
+                  localStorage.setItem(SCREEN_NOTICE_KEY, '1')
+                } catch {
+                  // 기억하지 못해도 이번에는 공유합니다.
+                }
+                setScreenNotice(false)
+                void startShare()
+              }}
+            >
+              화면 고르기
+            </button>
+            <button type="button" style={styles.ghost} onClick={() => setScreenNotice(false)}>
               취소
             </button>
           </div>

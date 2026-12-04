@@ -5,7 +5,7 @@
 // 화면들은 누른 순간 getKeymap() 으로 지금 키를 읽고, 키 표시(키캡·안내 문구)는 useKeymap() 으로 바뀌면 다시 그립니다.
 import { useSyncExternalStore } from 'react'
 
-export type KeyAction = 'records' | 'friends' | 'profile' | 'settings' | 'lobby' | 'tracking' | 'view' | 'emoteWheel' | 'interact' | 'flick' | 'recenter' | 'mic' | 'map' | 'bag' | 'eat' | 'sand' | 'quickSeat'
+export type KeyAction = 'records' | 'friends' | 'profile' | 'settings' | 'lobby' | 'tracking' | 'view' | 'emoteWheel' | 'interact' | 'flick' | 'recenter' | 'mic' | 'screen' | 'map' | 'bag' | 'eat' | 'sand' | 'quickSeat'
 export type Keymap = Record<KeyAction, string>
 
 // 설정 창에 보이는 순서와 이름
@@ -26,6 +26,7 @@ export const KEY_ACTIONS: { action: KeyAction; label: string }[] = [
   { action: 'lobby', label: '캠리단길로' },
   { action: 'tracking', label: '트래킹 검증' },
   { action: 'mic', label: '마이크 켜기·끄기 (회의실)' },
+  { action: 'screen', label: '공유 화면 크게 보기 (회의실)' },
   { action: 'sand', label: '모래에 쓰기 (해변)' },
 ]
 
@@ -42,6 +43,7 @@ export const DEFAULT_KEYMAP: Keymap = {
   lobby: 'KeyL',
   tracking: 'KeyT',
   mic: 'KeyM', // 회의실 음성 (#46)
+  screen: 'KeyH', // 회의실 공유 화면 크게 보기 (#305)
   map: 'KeyG', // 전체 지도 (#300). M 은 마이크가 써서 G
   bag: 'KeyB', // 가방: 스터디 플래너·메모장
   eat: 'KeyC', // 들고 있는 음료·빵·마시멜로 먹기
@@ -81,13 +83,25 @@ export function assignKey(keymap: Keymap, action: KeyAction, code: string): Assi
   return { ok: true, keymap: next, swapped: other }
 }
 
+// 새로 생긴 단축키의 기본 키가 저장한 키와 겹칠 때 대신 줄 키 (기본값에 없는 글자)
+const SPARE_KEYS = ['KeyH', 'KeyK', 'KeyJ', 'KeyU', 'KeyY', 'KeyI']
+
 // 저장해 둔 값을 읽어 기본값과 합칩니다. 이상한 값(쓸 수 없는 키, 겹침)이 있으면 기본값으로 돌립니다.
 export function sanitize(raw: unknown): Keymap {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_KEYMAP }
   const merged = { ...DEFAULT_KEYMAP }
+  const missing: KeyAction[] = [] // 저장할 때는 없던 새 동작 (나중에 추가된 단축키)
   for (const a of Object.keys(DEFAULT_KEYMAP) as KeyAction[]) {
     const v = (raw as Record<string, unknown>)[a]
     if (typeof v === 'string' && !isReserved(v)) merged[a] = v
+    else if (v === undefined) missing.push(a)
+  }
+  // 새 동작의 기본 키를 이미 다른 동작에 쓰고 있으면, 저장한 키를 모두 지우지 않고 새 동작에 빈 키를 줍니다 (#305 H)
+  for (const a of missing) {
+    const used = new Set((Object.keys(merged) as KeyAction[]).filter((b) => b !== a).map((b) => merged[b]))
+    if (!used.has(merged[a])) continue
+    const free = SPARE_KEYS.find((k) => !used.has(k))
+    if (free) merged[a] = free
   }
   const codes = Object.values(merged)
   return new Set(codes).size === codes.length ? merged : { ...DEFAULT_KEYMAP }
