@@ -1,4 +1,4 @@
-// 회의실 의자에 앉아 있는 동안만 켜는 웹캠 트래킹과 오른쪽 아래 내 모습 화면 (#45)
+// 회의실 의자에 앉아 있는 동안(그리고 크게 보기를 연 동안, #305) 켜는 웹캠 트래킹과 오른쪽 아래 내 모습 화면 (#45)
 //
 // 지점의 SeatedStudy 에서 공부 시작 창·타이머·집중 판정·휴대폰 감지를 뺀 것입니다.
 // 트래킹 결과(고개·눈·팔)는 onTracking 으로 알려, 회의 화면이 다른 참석자에게 보냅니다. 일어나면 null 로 알립니다.
@@ -12,7 +12,8 @@ import type { MyTracking } from '../study/SeatedStudy'
 import { useCameraConsent } from '../tracking/useCameraConsent'
 import { CameraConsent, CameraLater, CameraTrouble } from '../tracking/CameraGate'
 
-export function SeatedTracking({ onTracking }: { onTracking: (tracking: MyTracking | null) => void }) {
+// hideView: 내 모습 화면만 가림 (회의 크게 보기 중, #305). 트래킹과 카메라 안내 창은 그대로입니다.
+export function SeatedTracking({ onTracking, hideView = false }: { onTracking: (tracking: MyTracking | null) => void; hideView?: boolean }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   // 카메라를 켜기 전 안내·못 켰을 때 안내 (#376, 공부 자리와 같음)
   const consent = useCameraConsent()
@@ -30,6 +31,7 @@ export function SeatedTracking({ onTracking }: { onTracking: (tracking: MyTracki
   return (
     <>
       {/* 회의실에서는 입 벌림도 보여 줍니다 (#61) */}
+      <div style={hideView ? { visibility: 'hidden' } : undefined}>
       <SelfView
         videoRef={videoRef}
         face={face}
@@ -39,6 +41,7 @@ export function SeatedTracking({ onTracking }: { onTracking: (tracking: MyTracki
         showMouth
         note={!consentOk ? '📷 카메라를 켜기 전이에요' : cameraFailed ? '📷 카메라를 켜지 못했어요' : undefined}
       />
+      </div>
       {consent.state === 'needed' && (later ? <CameraLater onOpen={() => setLater(false)} /> : <CameraConsent onAgree={consent.agree} onLater={() => setLater(true)} />)}
       {cameraFailed && <CameraTrouble errorName={errorName} onRetry={retry} />}
       {consentOk && !cameraFailed && <CameraGuideNotice pose={pose} />}

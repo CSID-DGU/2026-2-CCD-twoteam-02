@@ -57,6 +57,8 @@ export function listFieldsChanged(prev: PresenceState, next: PresenceState): boo
     prev.lv !== next.lv ||
     prev.nf !== next.nf ||
     prev.mic !== next.mic ||
+    prev.screen !== next.screen ||
+    prev.scr !== next.scr ||
     prev.sync !== next.sync
   )
 }

@@ -15,6 +15,7 @@ import { applyArms } from '../tracking/armPose'
 import { showEyes, updateMouth, useFace } from '../tracking/useFace'
 import { useHair } from '../tracking/useHair'
 import { BASE_MODEL_URL } from '../profile/characters'
+import { holdStandingPose } from './standStill'
 import type { ArmVector, PresenceState } from '../realtime/participants'
 import type { Spot } from './layout'
 
@@ -34,9 +35,10 @@ type Props = {
   arms?: [ArmVector | null, ArmVector | null] // 팔 방향 [캐릭터 왼팔, 오른팔]. 없으면 팔을 내립니다.
   mouth?: number // 입 벌린 정도(0~1). 회의실에서만 옵니다. 없으면 다문 입 (#61)
   live?: RefObject<PresenceState | null> // 있으면 위 값 대신 매 프레임 여기서 읽음 (내 캐릭터, #436)
+  stand?: boolean // 앉지 않고 차렷 자세로 (회의 크게 보기의 얼굴 칸, #305. 내 모습 화면처럼 서 있는 모습)
 }
 
-export function SeatedCharacter({ spot, model, head: headProp, eyes: eyesProp = false, arms: armsProp, mouth: mouthProp = 0, live }: Props) {
+export function SeatedCharacter({ spot, model, head: headProp, eyes: eyesProp = false, arms: armsProp, mouth: mouthProp = 0, live, stand = false }: Props) {
   const ref = useRef<Group>(null!)
   // 동작의 뿌리: 모델(캐릭터)이 바뀌면 key 로 이 묶음도 새로 만듭니다. drei useAnimations 는 모델이 바뀔 때 예전 관절 연결을
   // 지우지 못해서, 같은 뿌리를 쓰면 새 동작이 화면에서 빠진 옛 모델을 움직이고 새 모델은 가만히 있었습니다. (#259)
@@ -51,8 +53,10 @@ export function SeatedCharacter({ spot, model, head: headProp, eyes: eyesProp = 
   const face = useFace(copy, model)
 
   useEffect(() => {
-    actions.sit?.play()
-  }, [actions])
+    if (!stand) return void actions.sit?.play()
+    holdStandingPose(actions.idle)
+    actions.idle?.play()
+  }, [actions, stand])
 
   // 앉기 동작(sit)은 머리·팔을 움직이지 않으므로 직접 돌려도 겹치지 않습니다.
   useFrame((_, delta) => {
