@@ -177,15 +177,17 @@ function OtherPerson({
       {spot ? (
         <>
           <SeatedCharacter spot={spot} model={listed.model} head={p.head} eyes={p.eyes} arms={p.arms} mouth={p.mouth} />
-          <NameTag x={x} z={z} name={listed.nickname} level={p.lv} />
-          {showStatus && <StatusMarker x={x} z={z} status={p.status} />}
+          <NameTag x={x} z={z} name={listed.nickname} level={p.lv}>
+            {showStatus && <StatusMarker status={p.status} />}
+          </NameTag>
           {pop && <FlickPop x={x} z={z} />}
         </>
       ) : (
         // 돌아다니는 사람은 닉네임·표시등이 캐릭터를 따라 부드럽게 움직이도록 안에 넣습니다.
         <WalkingCharacter x={p.x} z={p.z} h={p.h} t={p.sampledAt} model={listed.model} emote={p.emote} emoteSeq={p.emoteSeq} jump={p.jump}>
-          <NameTag x={0} z={0} name={listed.nickname} level={p.lv} />
-          {showStatus && <StatusMarker x={0} z={0} status={p.status} />}
+          <NameTag x={0} z={0} name={listed.nickname} level={p.lv}>
+            {showStatus && <StatusMarker status={p.status} />}
+          </NameTag>
           {pop && <FlickPop x={0} z={0} />}
         </WalkingCharacter>
       )}
