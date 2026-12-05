@@ -20,6 +20,9 @@ import type { PhoneState, PoseState } from '../tracking/useTracking'
 import { useSampleRecorder } from '../report/useSampleRecorder'
 import { levelCrossed } from '../level/levelLogic'
 import { setLiveSeconds } from '../level/liveTitle'
+import { getKeymap, keyLabel, useKeymap } from '../menu/keymap'
+import { isShortcut } from '../menu/shortcuts'
+import { getPowerSave, setPowerSave } from './powerSaveSetting'
 
 // 빨강 = 기준을 넘겨 시간이 안 올라감, 노랑 = 아직 올라가는 중 (표시등 색과 같은 규칙, space/status.ts)
 const LABEL: Record<FocusStatus, { color: string; text: string }> = {
@@ -51,9 +54,10 @@ type Props = {
   onRunEnd?: (studyMs: number) => void
   // 강의실 공동 시간표(캠빛 강의동)의 쉬는 시간: 남은 시간. 있으면 타이머·기록·판정만 멈추고, 캐릭터·버튼은 사용자 중지와 따로 (#설계 6절)
   breakTime?: { leftMs: number } | null
+  large?: boolean // 절전 모드 (#647): 3D 대신 이 막대를 화면 가운데에 크게 (PowerSaveView 와 같이)
 }
 
-export function StudyRunner({ face, pose, phone, baseline, onRecalibrate, paused, onPausedChange, choice, userId, sessionId, condition, onStatus, onChangeSubject, titleBaseSeconds = null, onLevelUp, onRunEnd, breakTime = null }: Props) {
+export function StudyRunner({ face, pose, phone, baseline, onRecalibrate, paused, onPausedChange, choice, userId, sessionId, condition, onStatus, onChangeSubject, titleBaseSeconds = null, onLevelUp, onRunEnd, breakTime = null, large = false }: Props) {
   // 멈춤 = 사용자가 누른 중지(paused) 또는 강의실 쉬는 시간(breakTime). 판정·기록·표시등은 둘 다 멈추고,
   // 화면(다시 시작 버튼·캐릭터 얼림)은 사용자 중지만 따릅니다. 쉬는 시간이 끝나면 저절로 이어 갑니다.
   const breakNow = breakTime !== null
@@ -114,6 +118,18 @@ export function StudyRunner({ face, pose, phone, baseline, onRecalibrate, paused
 
   // 신고 창이 꺼내 쓸 최근 30초 수치 (#121). 영상은 없고 판정 수치만 1초마다 남깁니다.
   useSampleRecorder({ face, pose, phone, focus, hold, paused: halted, allowOtherScreen: choice.allowOtherScreen, allowDevices: choice.allowDevices, sessionId })
+
+  // 절전 모드 켜기·끄기 (기본 K, #647). 공부하는 동안(이 막대가 떠 있을 때)만 받습니다.
+  const keymap = useKeymap()
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (isShortcut(e) && e.code === getKeymap().powerSave) setPowerSave(!getPowerSave())
+    }
+    window.addEventListener('keydown', down)
+    return () => window.removeEventListener('keydown', down)
+  }, [])
+  const bar = large ? { ...styles.bar, ...styles.large } : styles.bar
+  const time = large ? { ...styles.time, ...styles.largeTime } : styles.time
 
   // 이 화면이 중지 중에 사라지면(창 닫기 등) 중지도 풀어 둡니다. 남아 있으면 다음 공부의 웹캠이 꺼진 채 시작됩니다.
   useEffect(() => () => onPausedChange(false), [onPausedChange])
@@ -277,9 +293,9 @@ export function StudyRunner({ face, pose, phone, baseline, onRecalibrate, paused
   if (paused) {
     // 중지 중: 보류 시간은 버려지므로 확정 시간만 보여 줍니다. 다시 맞추기·과목 바꾸기는 숨깁니다.
     return (
-      <div style={styles.bar}>
+      <div style={bar}>
         <span>📘 {choice.subject.name}</span>
-        <span style={styles.time}>{formatDuration(focus.studyMs)}</span>
+        <span style={time}>{formatDuration(focus.studyMs)}</span>
         <span style={{ color: '#f87171' }}>
           ⏸ 중지 중 · <span style={styles.time}>{formatDuration(Math.max(now - (pausedAt ?? now), 0))}</span>
         </span>
@@ -294,9 +310,9 @@ export function StudyRunner({ face, pose, phone, baseline, onRecalibrate, paused
   if (breakTime) {
     // 강의실 쉬는 시간: 타이머·기록만 멈춤. 다시 시작 버튼 없이 수업 시작에 저절로 이어 갑니다. 일어나 쉬러 가도 됩니다.
     return (
-      <div style={styles.bar}>
+      <div style={bar}>
         <span>📘 {choice.subject.name}</span>
-        <span style={styles.time}>{formatDuration(focus.studyMs)}</span>
+        <span style={time}>{formatDuration(focus.studyMs)}</span>
         <span style={{ color: '#fbbf24' }}>☕ 쉬는 시간 · 다음 수업까지 {Math.max(1, Math.ceil(breakTime.leftMs / 60_000))}분</span>
         {saveError && <span style={{ color: '#f87171' }}>{saveError}</span>}
       </div>
@@ -305,9 +321,9 @@ export function StudyRunner({ face, pose, phone, baseline, onRecalibrate, paused
 
   const { color, text } = hold ? { color: '#facc15', text: HOLD_LABEL[hold] } : LABEL[stale ? 'focus' : focus.status]
   return (
-    <div style={styles.bar}>
+    <div style={bar}>
       <span>📘 {choice.subject.name}</span>
-      <span style={styles.time}>{formatDuration(stale ? focus.studyMs : shownStudyMs(focus))}</span>
+      <span style={time}>{formatDuration(stale ? focus.studyMs : shownStudyMs(focus))}</span>
       <span style={{ color }}>{text}</span>
       {saveError && <span style={{ color: '#f87171' }}>{saveError}</span>}
       <button type="button" style={styles.button} onClick={pause}>
@@ -319,6 +335,11 @@ export function StudyRunner({ face, pose, phone, baseline, onRecalibrate, paused
       <button type="button" style={styles.button} onClick={onChangeSubject}>
         과목 바꾸기
       </button>
+      {!large && (
+        <button type="button" style={styles.button} onClick={() => setPowerSave(true)} title="3D 화면을 멈추고 타이머만 보여 줘요. 컴퓨터가 덜 뜨거워져요">
+          🔋 절전 모드 ({keyLabel(keymap.powerSave)})
+        </button>
+      )}
     </div>
   )
 }
@@ -329,6 +350,10 @@ const styles: Record<string, CSSProperties> = {
     display: 'flex', alignItems: 'center', gap: 12, padding: '6px 14px', borderRadius: 8,
     background: 'rgba(32,35,42,.9)', color: '#fff', font: '14px system-ui, sans-serif',
   },
+  // 절전 모드: 화면 가운데 위쪽(PowerSaveView 의 버튼 바로 위)에 크게
+  // (가운데 맞춤 막대는 화면 절반 폭에서 글자가 줄바꿈되므로 글자 폭만큼 넓힘)
+  large: { top: 'calc(50% - 72px)', width: 'max-content', maxWidth: 'calc(100vw - 32px)', flexWrap: 'wrap', justifyContent: 'center', gap: 16, padding: '12px 20px', borderRadius: 12, font: '16px system-ui, sans-serif' },
+  largeTime: { fontSize: 32 },
   resume: { borderColor: '#22c55e', color: '#4ade80', fontWeight: 600 },
   time: { fontVariantNumeric: 'tabular-nums', fontWeight: 600 }, // 숫자 폭을 같게 해서 시간이 흔들리지 않게
   button: {

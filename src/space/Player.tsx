@@ -235,8 +235,10 @@ export function Player({ model: character, obstacles, spawn, spawnHeading = 0, s
       return
     }
 
+    // 확인 창에서 [끝내기]를 누름. 공부 중지 중(얼어 있음)에도 일어납니다(절전 화면의 공부 끝내기, #647)
+    const confirmed = seated.current !== null && standRef?.current === true
     // 다른 창이 떠 있는 동안에는 키 입력을 무시하고 제자리에 서 있습니다.
-    if (frozen) {
+    if (frozen && !confirmed) {
       if (em) clearEmoteRequest(em)
       stopEmote()
       toggle.current = false
@@ -249,7 +251,6 @@ export function Player({ model: character, obstacles, spawn, spawnHeading = 0, s
     toggle.current = false
     if (seated.current) {
       if (em) clearEmoteRequest(em) // 앉아 있을 때는 감정표현을 하지 않습니다 (다리 자세·트래킹과 겹침)
-      const confirmed = standRef?.current === true // 확인 창에서 [끝내기]를 누름
       if (standRef) standRef.current = false
       if (!wantToggle && !confirmed) return
       const ask = confirmStand?.current

@@ -9,6 +9,14 @@ import { EndStudyConfirm } from './EndStudyConfirm'
 export function useStandConfirm() {
   const studying = useMyStudying()
   const [asking, setAsking] = useState(false)
+  // [끝내기]를 누르고 실제로 일어나기 전까지. 절전 모드(#647)는 이동안 3D 를 다시 그려 캐릭터가 일어날 수 있게 합니다.
+  // 일어나면 공부가 끝나(studying false) 풀립니다. (이전 값과 비교해 렌더 중에 고치는 React 권장 방식)
+  const [leaving, setLeaving] = useState(false)
+  const [seenStudying, setSeenStudying] = useState(studying)
+  if (studying !== seenStudying) {
+    setSeenStudying(studying)
+    if (!studying) setLeaving(false)
+  }
   const confirmStand = useRef<(() => void) | null>(null)
   const standRef = useRef(false)
 
@@ -20,9 +28,10 @@ export function useStandConfirm() {
   const end = useCallback(() => {
     standRef.current = true
     setAsking(false)
+    setLeaving(true)
   }, [])
   const cancel = useCallback(() => setAsking(false), [])
 
   const dialog = asking ? <EndStudyConfirm onEnd={end} onCancel={cancel} endLabel="끝내고 일어나기" /> : null
-  return { confirmStand, standRef, asking, dialog }
+  return { confirmStand, standRef, asking, leaving, dialog }
 }
