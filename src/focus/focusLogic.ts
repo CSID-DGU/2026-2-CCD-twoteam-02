@@ -6,6 +6,7 @@
 // 집중 시간: 얼굴이 보이고 눈을 뜬 동안만 쌓입니다.
 // 잠깐 안 보이거나 눈을 감은 시간은 "보류"해 두었다가, 기준 시간 안에 돌아오면 더해 주고
 // 이탈·졸음으로 바뀌면 버립니다. (잠깐 고개 돌린 시간은 인정, 자리 비운 시간은 빼기 위해)
+// 단, 빨간불 바로 뒤에 온 보류는 돌아와도 버립니다(빨강–노랑–초록의 노랑은 빨강). 아직 공부로 돌아온 것이 확인되지 않은 시간이라서입니다.
 // 화면에는 확정 시간 + 보류 시간(shownStudyMs)을 보여 줘서 타이머가 멈췄다 튀지 않게 합니다.
 //
 // 졸음: 공부 시작 때 보정(정면·필기 자세·눈 감기)을 했을 때만, 눈 크기(EAR)가 그 자세의 뜬 눈과 감은 눈의 중간보다
@@ -98,6 +99,7 @@ export type FocusState = {
   outframeSeconds: number; // 머리~가슴이 연속으로 화면 밖에 있던 시간
   studyMs: number; // 확정된 집중 시간
   pendingMs: number; // 보류 중인 시간 (돌아오면 더하고, 이탈·졸음이면 버림)
+  pendingAfterRed: boolean; // 지금 보류가 빨간불 바로 뒤에 시작됐는지. 그러면 돌아와도 버림
   // 내부 기록: 언제부터 안 보였는지 / 감았는지 / 마지막 계산 시각 (ms, 없으면 null)
   missingSince: number | null;
   closedSince: number | null;
@@ -120,6 +122,7 @@ export const initialFocusState: FocusState = {
   outframeSeconds: 0,
   studyMs: 0,
   pendingMs: 0,
+  pendingAfterRed: false,
   missingSince: null,
   closedSince: null,
   closedReadMs: 0,
@@ -135,8 +138,9 @@ export const initialFocusState: FocusState = {
 };
 
 // 화면에 보여 줄 집중 시간: 확정 시간 + 보류 시간. 기준을 넘겨 보류가 버려지면 그만큼 줄어듭니다.
+// 빨간불 바로 뒤의 보류는 어차피 버리므로 처음부터 올리지 않습니다.
 // 저장은 확정 시간(studyMs)만 합니다.
-export const shownStudyMs = (state: FocusState) => state.studyMs + state.pendingMs;
+export const shownStudyMs = (state: FocusState) => state.studyMs + (state.pendingAfterRed ? 0 : state.pendingMs);
 
 // 보류 중인 이유. 내 화면의 노란 표시와 다른 참여자에게 보내는 노란불(hold)에 씁니다. status 자체는 focus 입니다.
 export function holdReason(state: FocusState): "face" | "eyes" | "frame" | "phone" | null {
@@ -202,6 +206,7 @@ export function nextFocusState(
       outframeSeconds: 0,
       studyMs: prev.studyMs,
       pendingMs: 0, // 다른 노란불처럼 보류해 둔 시간은 버립니다.
+      pendingAfterRed: false,
       missingSince: null,
       closedSince: null,
       closedReadMs: 0,
@@ -238,6 +243,7 @@ function judgeFace(
   if (offScreen && !screen.allowOtherScreen) {
     return {
       status: "offscreen",
+      pendingAfterRed: false,
       awaySeconds: 0,
       closedSeconds: 0,
       outframeSeconds: 0,
@@ -260,6 +266,11 @@ function judgeFace(
   const foundSince = input.found ? prev.foundSince ?? nowMs : null;
   const back =
     input.found && (prev.missingSince === null || (foundSince !== null && (nowMs - foundSince) / 1000 >= RETURN_SECONDS));
+
+  // 보류가 빨간불 바로 뒤에 시작됐는지. 이미 보류 중이면 시작할 때 값을 이어 씁니다.
+  const afterRed = prev.pendingMs > 0 ? prev.pendingAfterRed : prev.status !== "focus";
+  // 돌아와서 확정할 때 더할 시간. 빨간불 뒤의 보류는 버립니다.
+  const confirmed = prev.pendingMs > 0 && afterRed ? step : prev.pendingMs + step;
 
   // 깨어 있음 신호: 입력과 팔 움직임 중 더 최근 시각. 둘 다 없으면 null.
   const awakeAt = latest(screen.lastInputMs ?? null, input.lastMotionMs ?? null);
@@ -300,8 +311,9 @@ function judgeFace(
       awaySeconds,
       closedSeconds,
       outframeSeconds: 0,
-      studyMs: typed ? prev.studyMs + prev.pendingMs + step : prev.studyMs,
+      studyMs: typed ? prev.studyMs + confirmed : prev.studyMs,
       pendingMs: typed ? 0 : status === "focus" ? prev.pendingMs + step : 0,
+      pendingAfterRed: !typed && status === "focus" && afterRed,
       missingSince,
       closedSince: eyes.closedSince,
       closedReadMs: eyes.closedReadMs,
@@ -336,7 +348,7 @@ function judgeFace(
   } else if (eyes.closedSince !== null || out || holdPhone) {
     pendingMs += step;
   } else {
-    studyMs += pendingMs + step;
+    studyMs += confirmed;
     pendingMs = 0;
   }
   return {
@@ -346,6 +358,7 @@ function judgeFace(
     outframeSeconds,
     studyMs,
     pendingMs,
+    pendingAfterRed: pendingMs > 0 && afterRed,
     missingSince: null,
     closedSince: eyes.closedSince,
     closedReadMs: eyes.closedReadMs,

@@ -8,6 +8,7 @@
 //   - pendingMs 가 0 → 양수: 노란불 시작. 그 시각을 기억해 두고 아직 아무 색도 정하지 않습니다.
 //   - pendingMs 가 다시 0: 결과가 정해졌습니다. 그 순간 studyMs 가 늘었으면 보류 시간이 공부로 더해진 것이라
 //     노란불 시작부터 초록, 그대로면 버려진 것이라 노란불 시작부터 빨강(그때의 상태가 사유)입니다.
+//   - 빨간불 바로 뒤의 노란불(pendingAfterRed)은 타이머가 돌아와도 버리므로 언제나 빨강이고, 사유는 앞 빨강을 따릅니다.
 //   타이머와 같은 숫자로 정하므로 초록 합계가 타이머와 어긋나지 않습니다. 판정 기준(21초 등)이 바뀌어도 이 파일은 그대로입니다.
 //
 // 짧은 빨강도 합치지 않습니다. 남는 빨강은 모두 타이머가 실제로 멈춘 시간이라, 합치면 초록이 타이머보다 길어집니다.
@@ -28,6 +29,7 @@ export type SegmentInput = {
   status: FocusStatus
   studyMs: number // 확정된 집중 시간 (FocusState.studyMs)
   pendingMs: number // 보류 중인 시간 (FocusState.pendingMs)
+  pendingAfterRed: boolean // 빨간불 바로 뒤의 보류 (FocusState.pendingAfterRed)
   hold: HoldReason | null // 노란불 이유 (holdReason). 노란불인 채로 끝나면 이걸로 사유를 정합니다.
 }
 
@@ -35,6 +37,7 @@ export type SegmentState = {
   open: { kind: SegmentKind; startedAt: number } | null // 색이 정해진 채 이어지는 구간
   holdSince: number | null // 노란불이 시작된 시각 (결과를 기다리는 중)
   holdKind: SegmentKind // 노란불이 버려지면 쓸 사유
+  holdAfterRed: boolean // 빨간불 바로 뒤에 시작된 노란불 (돌아와도 빨강)
   lastNow: number // 직전에 넣은 시각
   lastStudyMs: number // 직전의 확정 시간
   done: Segment[] // 끝났지만 아직 저장하지 않은 구간
@@ -44,7 +47,7 @@ export type SegmentState = {
 const HOLD_KIND: Record<HoldReason, SegmentKind> = { face: 'away', eyes: 'drowsy', frame: 'outframe', phone: 'phone' }
 
 export function startSegments(now: number, studyMs: number): SegmentState {
-  return { open: null, holdSince: null, holdKind: 'away', lastNow: now, lastStudyMs: studyMs, done: [] }
+  return { open: null, holdSince: null, holdKind: 'away', holdAfterRed: false, lastNow: now, lastStudyMs: studyMs, done: [] }
 }
 
 // 구간을 닫아 done 에 넣습니다. 길이가 0이면 버립니다.
@@ -53,8 +56,8 @@ function close(done: Segment[], kind: SegmentKind, startedAt: number, endedAt: n
 }
 
 export function stepSegments(state: SegmentState, input: SegmentInput): SegmentState {
-  const { now, status, studyMs, pendingMs, hold } = input
-  let { open, holdSince, holdKind, done } = state
+  const { now, status, studyMs, pendingMs, pendingAfterRed, hold } = input
+  let { open, holdSince, holdKind, holdAfterRed, done } = state
   const grew = studyMs > state.lastStudyMs
 
   // 판정이 오래 멈췄다 옴: 멈추기 전까지만 닫고 사이는 빈칸. 결과가 안 정해진 노란불도 빈칸입니다(endSegments 와 같은 이유).
@@ -68,16 +71,18 @@ export function stepSegments(state: SegmentState, input: SegmentInput): SegmentS
     // 노란불: 시작 시각만 기억하고, 그 전까지의 구간은 닫습니다.
     if (holdSince === null) {
       holdSince = Math.max(now - pendingMs, open?.startedAt ?? -Infinity)
+      holdAfterRed = pendingAfterRed
+      if (holdAfterRed && open && open.kind !== 'focus') holdKind = open.kind
       if (open) done = close(done, open.kind, open.startedAt, holdSince)
       open = null
     }
-    if (hold) holdKind = HOLD_KIND[hold]
-    return { open, holdSince, holdKind, lastNow: now, lastStudyMs: studyMs, done }
+    if (hold && !holdAfterRed) holdKind = HOLD_KIND[hold]
+    return { open, holdSince, holdKind, holdAfterRed, lastNow: now, lastStudyMs: studyMs, done }
   }
 
   if (holdSince !== null) {
     // 노란불의 결과가 정해짐: 노란불 시작부터 초록(공부로 더해짐) 또는 빨강(버려짐)
-    const kind: SegmentKind = grew ? 'focus' : status === 'focus' ? holdKind : status
+    const kind: SegmentKind = grew && !holdAfterRed ? 'focus' : status === 'focus' ? holdKind : status
     // 노란불 직전까지의 구간과 같은 종류면 이어 붙입니다. 나누면 눈을 깜빡일 때마다 한 줄씩 쌓여 하루 1000줄을 넘었습니다.
     // (이미 저장해서 done 에 없는 구간은 그대로 두고 새로 엽니다)
     const before = done.at(-1)
@@ -94,7 +99,7 @@ export function stepSegments(state: SegmentState, input: SegmentInput): SegmentS
     done = close(done, open.kind, open.startedAt, now)
     open = { kind, startedAt: now }
   }
-  return { open, holdSince, holdKind, lastNow: now, lastStudyMs: studyMs, done }
+  return { open, holdSince, holdKind, holdAfterRed, lastNow: now, lastStudyMs: studyMs, done }
 }
 
 // 저장할 때: 끝난 구간과 지금까지 이어지던 구간을 잘라 돌려줍니다. 노란불 중이면 그 부분은 결과가 정해진 뒤 다음 저장으로 넘깁니다.
