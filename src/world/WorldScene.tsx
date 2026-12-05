@@ -534,7 +534,7 @@ export default function WorldScene({ onEnter, world = PLAZA_WORLD }: Props) {
   const hint = panel || cafe.conflict
     ? ''
     : studyPaused
-      ? '⏸ 중지 중 · 다시 시작을 누르면 이어서 공부해요'
+      ? `⏸ 중지 중 · 다시 시작을 누르면 이어서 공부해요 · ${K.interact} 일어나기`
     : cafe.message
       ? cafe.message
     : aimOn && aim.target && aimWins(placeReady, true)
@@ -615,7 +615,8 @@ export default function WorldScene({ onEnter, world = PLAZA_WORLD }: Props) {
     if (!still) return
     return workerInterval(SEND_INTERVAL_MS, () => moveNow.current(pos.current.x, pos.current.z, bodyHeading.current))
   }, [still])
-  const endFromPowerSave = useCallback(() => stand.confirmStand.current?.(), [stand.confirmStand])
+  // 일어나기 ("공부를 끝낼까요?" 창): 절전 화면의 공부 끝내기, 중지 막대의 일어나기 (#649)
+  const askStand = useCallback(() => stand.confirmStand.current?.(), [stand.confirmStand])
 
   return (
     <>
@@ -627,7 +628,7 @@ export default function WorldScene({ onEnter, world = PLAZA_WORLD }: Props) {
           <SandCamera board={sandBoard} />
         ) : seatSpot ? (
           // 돗자리·빈백·벤치에 앉았으면 그 자리 시점 (빈백은 기대 누워 조금 위를 봄, spot 의 y·lie). 벤치는 지점 좌석과 같은 좌우 60도씩
-          <SeatCamera key={seatSpot.no} spot={seatSpot} onArrive={() => {}} paused={panel !== null || overlay} />
+          <SeatCamera key={seatSpot.no} spot={seatSpot} onArrive={() => {}} paused={panel !== null || overlay || studyPaused /* 중지 중에는 둘러보지 않음 (#236) */} />
         ) : view === 'first' ? (
           <>
             <WalkCamera posRef={pos} headingRef={heading} paused={panel !== null || overlay} onLockChange={setLocked} emoteRef={emote} suspendLookRef={suspendLook} blockers={CAMERA_BLOCKERS} people={otherSpots} />
@@ -823,10 +824,11 @@ export default function WorldScene({ onEnter, world = PLAZA_WORLD }: Props) {
           onLevelUp={handleLevelUp}
           onRunEnd={handleRunEnd}
           onPowerSave={setPowerSaveActive}
+          onStand={askStand}
         />
       )}
       {/* 절전 모드 화면 (#647): 같이 공부하는 인원(나 포함, 표시등이 켜진 사람). 숨김 모드(실험 B)에서는 인원을 보이지 않음 */}
-      {powerSave && <PowerSaveView place={world.title} studying={condition === 'visible' ? 1 + others.filter((o) => o.status !== 'idle').length : null} onEnd={endFromPowerSave} />}
+      {powerSave && <PowerSaveView place={world.title} studying={condition === 'visible' ? 1 + others.filter((o) => o.status !== 'idle').length : null} onEnd={askStand} />}
       {/* 칭호가 오르면 잠깐 뜨는 축하 카드 (공부를 끊지 않음) */}
       {levelUp !== null && <LevelUpCard key={levelUp} level={levelUp} onDone={() => setLevelUp(null)} />}
       {/* 다른 자리(예: 별다방 7번)를 쓰는 중이면: 반납하고 이 벤치에 앉기 */}

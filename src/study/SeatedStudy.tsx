@@ -36,8 +36,9 @@ type Props = {
   sessionId: string | null // 좌석 이용 기록. 아직 못 읽었으면 null
   condition: StudyCondition // 사용자 실험 조건
   onStatus: (status: PresenceStatus) => void // 다른 참여자에게 보낼 내 상태
-  onDialogChange: (open: boolean) => void // 창이 떠 있는 동안(중지 중 포함) 캐릭터 조작을 막기 위해 알립니다.
-  onPausedChange?: (paused: boolean) => void // 공부 중지 중인지 (지점 화면의 안내 문구·메뉴용, #236)
+  onDialogChange: (open: boolean) => void // 창이 떠 있는 동안 캐릭터 조작을 막기 위해 알립니다. 중지는 넣지 않습니다(중지 중에도 일어나기·메뉴, #649)
+  onPausedChange?: (paused: boolean) => void // 공부 중지 중인지 (안내 문구·둘러보기 막기용, #236)
+  onStand?: () => void // 일어나기 ("공부를 끝낼까요?" 창). 중지 막대·절전 화면의 버튼에서 부름
   // 내 트래킹 결과를 알립니다. 지점 화면이 다른 참여자에게 내 고개·눈·팔을 보내는 데 씁니다. (#129) 일어나면 null
   onTracking?: (tracking: MyTracking | null) => void
   rules?: BranchRules // 건물별 규칙: 공부 시작 창 잠금 + 실제 판정 값 (applyRules)
@@ -50,7 +51,7 @@ type Props = {
   onPowerSave?: (on: boolean) => void
 }
 
-export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogChange, onPausedChange, onTracking, titleBaseSeconds, onLevelUp, onRunEnd, onPowerSave, rules, breakTime = null }: Props) {
+export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogChange, onPausedChange, onTracking, titleBaseSeconds, onLevelUp, onRunEnd, onPowerSave, onStand, rules, breakTime = null }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [choice, setChoice] = useState<StudyChoice | null>(null) // null 이면 아직 공부 전
   // 중지(#236): 웹캠을 끄고 타이머를 멈춘 채 아무것도 못 움직이게 합니다. 다시 시작하면 같은 과목·설정으로 이어 갑니다.
@@ -88,8 +89,8 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
   // 공부 시작 창은 카메라를 켤 수 있을 때만 띄움. 카메라 안내 창은 캐릭터를 얼리지 않아 E 로 일어날 수 있음
   const dialogShown = dialogOpen && consentOk && !cameraFailed
   useEffect(() => {
-    onDialogChange(dialogShown || calibrating || paused)
-  }, [dialogShown, calibrating, paused, onDialogChange])
+    onDialogChange(dialogShown || calibrating)
+  }, [dialogShown, calibrating, onDialogChange])
   useEffect(() => {
     onPausedChange?.(paused)
   }, [paused, onPausedChange])
@@ -135,6 +136,7 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
           onRecalibrate={() => setCalibrating(true)}
           paused={paused}
           onPausedChange={setPaused}
+          onStand={onStand}
           choice={choice}
           userId={userId}
           sessionId={sessionId}
