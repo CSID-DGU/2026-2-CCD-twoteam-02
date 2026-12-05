@@ -26,6 +26,7 @@ import type { Baseline } from '../focus/calibration'
 import type { StudyCondition } from './condition'
 import { useCameraConsent } from '../tracking/useCameraConsent'
 import { CameraConsent, CameraLater, CameraTrouble } from '../tracking/CameraGate'
+import { usePowerSave } from './powerSaveSetting'
 
 // 다른 참여자에게 보낼 내 트래킹 결과. 지점 화면이 읽어 고개·눈·팔을 보냅니다.
 export type MyTracking = { face: RefObject<FaceState>; arms: RefObject<UserArms> }
@@ -45,9 +46,11 @@ type Props = {
   titleBaseSeconds?: number | null
   onLevelUp?: (level: number) => void
   onRunEnd?: (studyMs: number) => void
+  // 절전 모드(#647)가 켜졌는지 알립니다. 공간 화면이 3D 그리기를 멈추고 절전 화면(PowerSaveView)을 덮습니다. 일어나면 false
+  onPowerSave?: (on: boolean) => void
 }
 
-export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogChange, onPausedChange, onTracking, titleBaseSeconds, onLevelUp, onRunEnd, rules, breakTime = null }: Props) {
+export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogChange, onPausedChange, onTracking, titleBaseSeconds, onLevelUp, onRunEnd, onPowerSave, rules, breakTime = null }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [choice, setChoice] = useState<StudyChoice | null>(null) // null 이면 아직 공부 전
   // 중지(#236): 웹캠을 끄고 타이머를 멈춘 채 아무것도 못 움직이게 합니다. 다시 시작하면 같은 과목·설정으로 이어 갑니다.
@@ -63,13 +66,22 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
   const consent = useCameraConsent()
   const [later, setLater] = useState(false)
   const consentOk = consent.state === 'ok'
+  const [dialogOpen, setDialogOpen] = useState(true) // 앉자마자 공부 시작 창을 띄웁니다.
+  // 절전 모드 (#647): 켜 두었으면 공부가 도는 동안(공부 시작 창·자세 맞추기 중이 아닐 때) 3D 를 멈추고 인식을 1초에 한 번으로 줄입니다.
+  // 공부 시작 창·자세 맞추기는 내 모습 화면을 보며 해야 해서 그동안은 3D 로 돌아갑니다.
+  const powerSaveOn = usePowerSave()
+  const running = choice !== null && sessionId !== null && calibrated && !calibrating && !dialogOpen
+  const powerSave = powerSaveOn && running
+  useEffect(() => {
+    onPowerSave?.(powerSave)
+  }, [powerSave, onPowerSave])
+  useEffect(() => () => onPowerSave?.(false), [onPowerSave])
   const cameraOff = cameraOffNow({ paused, onBreak: breakTime !== null, studying: choice !== null && calibrated && !calibrating }) || !consentOk
-  const { face, pose, phone, status, message, errorName, retry } = useTracking(videoRef, { phone: choice !== null && !choice.allowDevices, paused: cameraOff })
+  const { face, pose, phone, status, message, errorName, retry } = useTracking(videoRef, { phone: choice !== null && !choice.allowDevices, paused: cameraOff, slow: powerSave })
   const cameraFailed = consentOk && status === 'error' // 웹캠을 못 켬 → 원인별 안내와 [다시 시도]
   const arms = useArmDirections(pose) // 떨림을 걸러낸 팔 방향 (다른 참여자에게 보냄)
   const { subjects, loading, loadError, addSubject, renameSubject, setColor, setArchived, removeSubject } = useSubjects(userId)
   const { loans } = useLoans() // 빌린 책이 있으면 공부 시작 창에서 `+ 독서` 칩을 권함 (표가 없거나 읽기 실패면 빈 목록이라 칩만 빠짐)
-  const [dialogOpen, setDialogOpen] = useState(true) // 앉자마자 공부 시작 창을 띄웁니다.
   // 보정: 처음 공부를 시작할 때 한 번 하고, 자리에 있는 동안 기준을 유지합니다. (과목을 바꿔도 다시 재지 않음)
   const [baseline, setBaseline] = useState<Baseline | null>(null) // 건너뛰면 null (눈 감음 판정 없음)
 
@@ -104,6 +116,7 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
         message={message}
         paused={cameraOff}
         note={!consentOk ? '📷 카메라를 켜기 전이에요' : cameraFailed ? '📷 카메라를 켜지 못했어요' : undefined}
+        hidden={powerSave}
       />
       {/* 카메라 안내 (#376): 켜기 전 안내 → [나중에]면 작은 막대, 못 켰으면 원인별 안내 */}
       {consent.state === 'needed' && (later ? <CameraLater onOpen={() => setLater(false)} /> : <CameraConsent onAgree={consent.agree} onLater={() => setLater(true)} />)}
@@ -131,6 +144,7 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
           onLevelUp={onLevelUp}
           onRunEnd={onRunEnd}
           breakTime={breakTime}
+          large={powerSave}
           onChangeSubject={() => {
             setChoice(null)
             setDialogOpen(true)

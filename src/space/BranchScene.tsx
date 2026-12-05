@@ -63,6 +63,9 @@ import { getKeymap, keyLabel, useKeymap } from "../menu/keymap";
 import { useChannel } from "../realtime/useChannel";
 import { useChannelUi } from "../realtime/useChannelUi";
 import type { FlickPort, PresenceState } from "../realtime/participants";
+import { SEND_INTERVAL_MS } from "../realtime/participants";
+import { workerInterval } from "../lib/workerInterval";
+import { PowerSaveView } from "../study/PowerSaveView";
 import { headAngles, nextEyesClosed } from "../tracking/faceSync";
 import { characterArms } from "../tracking/armLogic";
 import type { Direction } from "../tracking/armLogic";
@@ -296,6 +299,7 @@ function BranchSpace({ branch, info }: { branch: BranchLayout; info: BranchInfo 
   const [studyStatus, setStudyStatus] = useState<PresenceStatus>("idle"); // 앉아 있을 때의 집중 상태
   const [studyDialogOpen, setStudyDialogOpen] = useState(false); // 공부 시작 창이 떠 있는지 (중지 중 포함: 캐릭터·시점·단축키를 막음)
   const [studyPaused, setStudyPaused] = useState(false); // 공부 중지 중 (#236). 안내 문구와 메뉴의 나가기 버튼에 씀
+  const [powerSave, setPowerSaveActive] = useState(false); // 절전 모드 중 (#647). 3D 를 멈추고 절전 화면을 덮음
   // 지점 위에 띄운 창(내 기록·친구·프로필). 페이지를 옮기지 않아 닫으면 자리·타이머가 그대로입니다. (#70)
   const [panel, setPanel] = useState<PanelView | null>(null);
   const panelOpen = panel !== null;
@@ -414,7 +418,8 @@ function BranchSpace({ branch, info }: { branch: BranchLayout; info: BranchInfo 
     const face = tracking?.face.current ?? null;
     const angles = face ? headAngles(face, false) : null;
     myEyesClosed.current = face ? nextEyesClosed(myEyesClosed.current, face) : false;
-    const arms = tracking ? characterArms(tracking.arms.current, false) : null;
+    // 절전 모드에서는 팔을 보내지 않습니다(1초에 한 번 인식이라 끊겨 보임). 다른 사람 화면에서는 팔을 내린 기본 자세 (#647)
+    const arms = tracking && !powerSave ? characterArms(tracking.arms.current, false) : null;
     const vec = (d: Direction | null): [number, number, number] | null => (d ? [d.x, d.y, d.z] : null);
     me.current = {
       userId: id,
@@ -432,6 +437,19 @@ function BranchSpace({ branch, info }: { branch: BranchLayout; info: BranchInfo 
       ...(getFlickReceiving() ? {} : { nf: true as const }), // 딱밤 받기를 껐음 (#304)
     };
   };
+
+  // 절전 모드 (#647): 3D 를 그리지 않습니다. "공부를 끝낼까요?" 창이 떠 있는 동안과 [끝내기]를 누르고 일어날 때까지는 다시 그려, 캐릭터(Player)가 일어날 수 있게 합니다.
+  // 그리지 않는 동안은 Player 가 위치를 알려 주지 않으므로(handleMove), 보낼 내 상태(고개·눈·표시등)를 보내는 간격마다 직접 만듭니다.
+  const still = powerSave && !stand.asking && !stand.leaving;
+  const moveNow = useRef(handleMove);
+  useEffect(() => {
+    moveNow.current = handleMove;
+  });
+  useEffect(() => {
+    if (!still) return;
+    return workerInterval(SEND_INTERVAL_MS, () => moveNow.current(pos.current.x, pos.current.z, bodyHeading.current));
+  }, [still]);
+  const endFromPowerSave = useCallback(() => stand.confirmStand.current?.(), [stand.confirmStand]);
 
   // ── 카페: 빈자리에 앉으면 내 자리, 일어나면 놓기 (#44, useCafeSeat) ──
   const cafe = useCafeSeat(isCafe ? BRANCH_ID : null, seat !== null, setMySeat, "all", channel.no);
@@ -580,7 +598,7 @@ function BranchSpace({ branch, info }: { branch: BranchLayout; info: BranchInfo 
     {/* 딱밤을 맞으면 3D 화면을 잠깐 흔듦 (#304) */}
     <div ref={shakeBox} style={{ width: "100%", height: "100%" }}>
     {/* 폰은 화면 해상도를 낮춰 가볍게, 화면 끌기가 확대·스크롤로 새지 않게 (#377) */}
-    <Canvas dpr={touch ? [1, TOUCH_DPR] : undefined} style={{ touchAction: "none" }}>
+    <Canvas dpr={touch ? [1, TOUCH_DPR] : undefined} style={{ touchAction: "none" }} frameloop={still ? "never" : "always"}>
       {seatSpot ? (
         <SeatCamera
           key={seatSpot.no}
@@ -606,8 +624,9 @@ function BranchSpace({ branch, info }: { branch: BranchLayout; info: BranchInfo 
       ) : (
         <TopDownCamera area={branch.size} />
       )}
-      {showPerf && <FpsProbe onSample={handleFps} />}
-      <OpsFpsProbe place={`branch:${branch.id}`} />
+      {/* 절전 모드에서는 FPS 를 재지 않습니다 (그리지 않는 동안이 낮은 FPS 로 기록되지 않게) */}
+      {showPerf && !powerSave && <FpsProbe onSample={handleFps} />}
+      {!powerSave && <OpsFpsProbe place={`branch:${branch.id}`} />}
       {/* 지점 실내 (조명·바닥·벽·천장·가구·문·키오스크·커피 바). 광장에서 가게 창으로 보이는 실내도 같은 부품 (BranchInterior) */}
       {/* 받은 음료: 앉으면 그 자리 책상에 내려놓음 (소파 자리는 책상이 없어 그대로 듦) */}
       {holding && seatSpot && seatDesk && seatSpot.chair !== "lounger" && <DeskDrink key={seatSpot.no} item={holding} desk={seatDesk} rot={seatSpot.rot} />}
@@ -721,8 +740,11 @@ function BranchSpace({ branch, info }: { branch: BranchLayout; info: BranchInfo 
         onRunEnd={handleRunEnd}
         rules={branch.rules}
         breakTime={classNow?.phase === "break" ? { leftMs: classNow.leftMs } : null}
+        onPowerSave={setPowerSaveActive}
       />
     )}
+    {/* 절전 모드 화면 (#647): 같이 공부하는 인원(나 포함, 표시등이 켜진 사람) */}
+    {powerSave && <PowerSaveView place="이 지점" studying={1 + others.filter((o) => o.status !== "idle").length} onEnd={endFromPowerSave} />}
     {bell && <ClassBellNotice key={bell} phase={bell} onDone={() => setBell(null)} />}
     {entry && !bell && <EntryNotice text={entry} onDone={() => setEntry(null)} />}
     {/* 칭호가 오르면 잠깐 뜨는 축하 카드. 누를 것도 초점도 없어 공부(타이머·판정)를 끊지 않습니다. */}

@@ -5,7 +5,7 @@
 // 화면들은 누른 순간 getKeymap() 으로 지금 키를 읽고, 키 표시(키캡·안내 문구)는 useKeymap() 으로 바뀌면 다시 그립니다.
 import { useSyncExternalStore } from 'react'
 
-export type KeyAction = 'records' | 'friends' | 'profile' | 'settings' | 'lobby' | 'tracking' | 'view' | 'emoteWheel' | 'interact' | 'flick' | 'recenter' | 'mic' | 'screen' | 'map' | 'bag' | 'eat' | 'sand' | 'quickSeat'
+export type KeyAction = 'records' | 'friends' | 'profile' | 'settings' | 'lobby' | 'tracking' | 'view' | 'emoteWheel' | 'interact' | 'flick' | 'recenter' | 'mic' | 'screen' | 'map' | 'bag' | 'eat' | 'sand' | 'quickSeat' | 'powerSave'
 export type Keymap = Record<KeyAction, string>
 
 // 설정 창에 보이는 순서와 이름
@@ -16,6 +16,7 @@ export const KEY_ACTIONS: { action: KeyAction; label: string }[] = [
   { action: 'recenter', label: '정면 보기 (앉았을 때) · 점프 (서 있을 때)' },
   { action: 'emoteWheel', label: '감정표현 바퀴' },
   { action: 'quickSeat', label: '바로 앉기 (바깥 공간에 서 있을 때)' },
+  { action: 'powerSave', label: '절전 모드 켜기·끄기 (공부 중)' },
   { action: 'map', label: '전체 지도' },
   { action: 'bag', label: '가방 (스터디 플래너·메모장)' },
   { action: 'eat', label: '먹기·마시기 (카페 음료·빵, 마시멜로)' },
@@ -49,6 +50,7 @@ export const DEFAULT_KEYMAP: Keymap = {
   eat: 'KeyC', // 들고 있는 음료·빵·마시멜로 먹기
   sand: 'KeyN', // 해변 모래에 글씨·그림
   quickSeat: 'KeyZ', // 바로 앉기 (#116). 마우스를 쥔 채 왼손으로 누르기 쉬운 빈 키
+  powerSave: 'KeyK', // 절전 모드 (#647). 3D 를 멈추고 타이머만
 }
 
 // 바꿀 수 없는 키: 이동(WASD), 둘러보기(방향키. 위에서 볼 때는 이동), 달리기(Shift), 채팅(Enter), 창 닫기(Esc), 감정표현(1~8), 그 밖의 조작 키
@@ -84,7 +86,7 @@ export function assignKey(keymap: Keymap, action: KeyAction, code: string): Assi
 }
 
 // 새로 생긴 단축키의 기본 키가 저장한 키와 겹칠 때 대신 줄 키 (기본값에 없는 글자)
-const SPARE_KEYS = ['KeyH', 'KeyK', 'KeyJ', 'KeyU', 'KeyY', 'KeyI']
+const SPARE_KEYS = ['KeyH', 'KeyJ', 'KeyU', 'KeyY', 'KeyI']
 
 // 저장해 둔 값을 읽어 기본값과 합칩니다. 이상한 값(쓸 수 없는 키, 겹침)이 있으면 기본값으로 돌립니다.
 export function sanitize(raw: unknown): Keymap {

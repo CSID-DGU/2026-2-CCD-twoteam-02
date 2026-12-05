@@ -77,6 +77,9 @@ import { useChannel } from '../realtime/useChannel'
 import { useChannelUi } from '../realtime/useChannelUi'
 import { OtherParticipants } from '../realtime/OtherParticipants'
 import type { FlickPort, PlayPort, PresenceState } from '../realtime/participants'
+import { SEND_INTERVAL_MS } from '../realtime/participants'
+import { workerInterval } from '../lib/workerInterval'
+import { PowerSaveView } from '../study/PowerSaveView'
 import { relayUrl } from '../realtime/relayLink'
 import { useFlick, useFlickShake } from '../friends/useFlick'
 import { getFlickReceiving } from '../menu/flickSetting'
@@ -186,6 +189,7 @@ export default function WorldScene({ onEnter, world = PLAZA_WORLD }: Props) {
   const [studyStatus, setStudyStatus] = useState<PresenceStatus>('idle') // 벤치에 앉아 있을 때의 집중 상태
   const [studyDialogOpen, setStudyDialogOpen] = useState(false) // 공부 시작 창이 떠 있는지 (중지 중 포함)
   const [studyPaused, setStudyPaused] = useState(false) // 공부 중지 중 (#236)
+  const [powerSave, setPowerSaveActive] = useState(false) // 절전 모드 중 (#647). 3D 를 멈추고 절전 화면을 덮음
   const myTracking = useRef<MyTracking | null>(null) // 앉아 있는 동안 내 트래킹 (고개·눈·팔을 다른 참여자에게)
   const myEyesClosed = useRef(false)
   const handleTracking = useCallback((tracking: MyTracking | null) => {
@@ -563,12 +567,62 @@ export default function WorldScene({ onEnter, world = PLAZA_WORLD }: Props) {
         ? `조이스틱으로 움직여 ${goal}\n끝까지 밀면 달리기 · ${viewHint}` // 할 일 한 줄, 조작 키는 다음 줄
         : `WASD로 움직여 ${goal}${eatHint}\nShift 달리기 · ${K.recenter} 점프 · ${K.emoteWheel} 감정표현 · ${viewHint}`
 
+  // Player 가 매 프레임 알려 주는 위치로 내 상태를 갱신합니다. 절전 모드에서는 보내는 간격마다 직접 부릅니다(아래).
+  const handleMove = (x: number, z: number, h: number) => {
+    pos.current.x = x
+    pos.current.z = z
+    bodyHeading.current = h
+    // 문 사이로 걸어 들어가면 다른 월드로 (앉아 있거나 창이 떠 있으면 아님)
+    if (seat === null && panel === null) {
+      const crossed = GATES.find((g) => gateCrossed(g, x, z))
+      if (crossed) goGate(crossed.no)
+    }
+    // 쉬는 자리·벤치에 앉았으면 그 번호를 보내 다른 사람 화면에도 앉은 모습으로.
+    // 벤치에서 공부 중이면 집중 상태와 고개·눈(얼굴을 찾았을 때)·팔도 싣습니다(지점 화면과 같음). 그 밖에는 공부 전(idle).
+    // 서서 감정표현 중이면 같이 실어 보냅니다. (#162) 점프 번호도.
+    if (!session) return
+    const tracking = benchSeated ? myTracking.current : null
+    const face = tracking?.face.current ?? null
+    const angles = face ? headAngles(face, false) : null
+    myEyesClosed.current = face ? nextEyesClosed(myEyesClosed.current, face) : false
+    // 절전 모드에서는 팔을 보내지 않습니다(1초에 한 번 인식이라 끊겨 보임). 다른 사람 화면에서는 팔을 내린 기본 자세 (#647)
+    const arms = tracking && !powerSave ? characterArms(tracking.arms.current, false) : null
+    const vec = (d: Direction | null): [number, number, number] | null => (d ? [d.x, d.y, d.z] : null)
+    const e = emote.current
+    me.current = {
+      userId: session.user.id,
+      x,
+      z,
+      h,
+      seat,
+      status: benchSeated ? studyStatus : 'idle',
+      ...(angles ? { head: [angles.yaw, angles.pitch, angles.roll], eyes: myEyesClosed.current } : {}),
+      ...(arms ? { arms: [vec(arms.armLeft), vec(arms.armRight)] } : {}),
+      ...(e.playing ? { emote: e.playing, emoteSeq: e.seq } : {}),
+      ...(e.jump ? { jump: e.jump } : {}), // 점프 번호 (바뀌면 보는 사람 화면에서도 뜀)
+      ...(myLv ? { lv: myLv } : {}),
+      ...(getFlickReceiving() ? {} : { nf: true as const }), // 딱밤 받기를 껐음 (#304)
+    }
+  }
+  // 절전 모드 (#647): 3D 를 그리지 않습니다. "공부를 끝낼까요?" 창이 떠 있는 동안과 [끝내기]를 누르고 일어날 때까지는 다시 그려, 캐릭터(Player)가 일어날 수 있게 합니다.
+  // 그리지 않는 동안은 Player 가 위치를 알려 주지 않으므로, 보낼 내 상태(고개·눈·표시등)를 보내는 간격마다 직접 만듭니다.
+  const still = powerSave && !stand.asking && !stand.leaving
+  const moveNow = useRef(handleMove)
+  useEffect(() => {
+    moveNow.current = handleMove
+  })
+  useEffect(() => {
+    if (!still) return
+    return workerInterval(SEND_INTERVAL_MS, () => moveNow.current(pos.current.x, pos.current.z, bodyHeading.current))
+  }, [still])
+  const endFromPowerSave = useCallback(() => stand.confirmStand.current?.(), [stand.confirmStand])
+
   return (
     <>
       {/* 딱밤을 맞으면 3D 화면을 잠깐 흔듦 (#304) */}
       <div ref={shakeBox} style={{ width: '100%', height: '100%' }}>
       {/* 폰은 화면 해상도를 낮춰 가볍게, 화면 끌기가 확대·스크롤로 새지 않게 (#377) */}
-      <Canvas dpr={touch ? [1, TOUCH_DPR] : undefined} style={{ touchAction: 'none' }}>
+      <Canvas dpr={touch ? [1, TOUCH_DPR] : undefined} style={{ touchAction: 'none' }} frameloop={still ? 'never' : 'always'}>
         {sandBoard ? (
           <SandCamera board={sandBoard} />
         ) : seatSpot ? (
@@ -583,8 +637,9 @@ export default function WorldScene({ onEnter, world = PLAZA_WORLD }: Props) {
         ) : (
           <TopDownCamera area={PLAZA.size} followRef={pos} span={TOP_VIEW_SPAN} />
         )}
-        {showPerf && <FpsProbe onSample={handleFps} />}
-        <OpsFpsProbe place={world.id} />
+        {/* 절전 모드에서는 FPS 를 재지 않습니다 (그리지 않는 동안이 낮은 FPS 로 기록되지 않게) */}
+        {showPerf && !powerSave && <FpsProbe onSample={handleFps} />}
+        {!powerSave && <OpsFpsProbe place={world.id} />}
         {/* 하늘·해·달·별과 빛 (#316), 조준점으로 별자리를 고르고 E 로 운세 창 (#321), 구름·비·눈 (#317) */}
         <WorldSky lamps={LIT_LAMPS} mySign={mySign} aimSign={aimOn} onAimSign={aimSign} weatherRef={weather} followRef={pos} />
         {/* 밤에 지평선을 두르는 먼 도시 (팀 조절판에서 숨길 수 있음) */}
@@ -710,41 +765,7 @@ export default function WorldScene({ onEnter, world = PLAZA_WORLD }: Props) {
             teleportRef={teleport}
             confirmStand={stand.confirmStand}
             standRef={stand.standRef}
-            onMove={(x, z, h) => {
-              pos.current.x = x
-              pos.current.z = z
-              bodyHeading.current = h
-              // 문 사이로 걸어 들어가면 다른 월드로 (앉아 있거나 창이 떠 있으면 아님)
-              if (seat === null && panel === null) {
-                const crossed = GATES.find((g) => gateCrossed(g, x, z))
-                if (crossed) goGate(crossed.no)
-              }
-              // 쉬는 자리·벤치에 앉았으면 그 번호를 보내 다른 사람 화면에도 앉은 모습으로.
-              // 벤치에서 공부 중이면 집중 상태와 고개·눈(얼굴을 찾았을 때)·팔도 싣습니다(지점 화면과 같음). 그 밖에는 공부 전(idle).
-              // 서서 감정표현 중이면 같이 실어 보냅니다. (#162) 점프 번호도.
-              if (!session) return
-              const tracking = benchSeated ? myTracking.current : null
-              const face = tracking?.face.current ?? null
-              const angles = face ? headAngles(face, false) : null
-              myEyesClosed.current = face ? nextEyesClosed(myEyesClosed.current, face) : false
-              const arms = tracking ? characterArms(tracking.arms.current, false) : null
-              const vec = (d: Direction | null): [number, number, number] | null => (d ? [d.x, d.y, d.z] : null)
-              const e = emote.current
-              me.current = {
-                userId: session.user.id,
-                x,
-                z,
-                h,
-                seat,
-                status: benchSeated ? studyStatus : 'idle',
-                ...(angles ? { head: [angles.yaw, angles.pitch, angles.roll], eyes: myEyesClosed.current } : {}),
-                ...(arms ? { arms: [vec(arms.armLeft), vec(arms.armRight)] } : {}),
-                ...(e.playing ? { emote: e.playing, emoteSeq: e.seq } : {}),
-                ...(e.jump ? { jump: e.jump } : {}), // 점프 번호 (바뀌면 보는 사람 화면에서도 뜀)
-                ...(myLv ? { lv: myLv } : {}),
-                ...(getFlickReceiving() ? {} : { nf: true as const }), // 딱밤 받기를 껐음 (#304)
-              }
-            }}
+            onMove={handleMove}
             headingRef={view === 'first' ? heading : undefined}
           />
         )}
@@ -801,8 +822,11 @@ export default function WorldScene({ onEnter, world = PLAZA_WORLD }: Props) {
           titleBaseSeconds={titleBaseSeconds}
           onLevelUp={handleLevelUp}
           onRunEnd={handleRunEnd}
+          onPowerSave={setPowerSaveActive}
         />
       )}
+      {/* 절전 모드 화면 (#647): 같이 공부하는 인원(나 포함, 표시등이 켜진 사람). 숨김 모드(실험 B)에서는 인원을 보이지 않음 */}
+      {powerSave && <PowerSaveView place={world.title} studying={condition === 'visible' ? 1 + others.filter((o) => o.status !== 'idle').length : null} onEnd={endFromPowerSave} />}
       {/* 칭호가 오르면 잠깐 뜨는 축하 카드 (공부를 끊지 않음) */}
       {levelUp !== null && <LevelUpCard key={levelUp} level={levelUp} onDone={() => setLevelUp(null)} />}
       {/* 다른 자리(예: 별다방 7번)를 쓰는 중이면: 반납하고 이 벤치에 앉기 */}

@@ -22,13 +22,16 @@ type Props = {
   showMouth?: boolean; // 입 벌림도 보여 줄지 (회의실, #61)
   paused?: boolean; // 공부 중지 중 (웹캠 꺼짐, #236)
   note?: string; // 아래 줄에 대신 보일 안내 (카메라 켜기 전·못 켰을 때, #376). 자세한 안내는 화면 가운데 창
+  // 절전 모드 (#647): 3D 화면과 글자를 빼고 상자를 보이지 않게 합니다. 트래킹이 읽는 웹캠 영상(video)은 같은 요소를 그대로 둡니다
+  // (요소가 바뀌면 웹캠이 붙어 있던 영상이 사라져 인식이 멈춤).
+  hidden?: boolean;
 };
 
-export function SelfView({ videoRef, face, pose, status, message, showMouth = false, paused = false, note }: Props) {
+export function SelfView({ videoRef, face, pose, status, message, showMouth = false, paused = false, note, hidden = false }: Props) {
   const { model } = useMyAvatar(); // 내 프로필에서 고른 캐릭터 (#131)
   return (
     <div
-      style={{
+      style={hidden ? hiddenBox : {
         position: "fixed",
         right: 16,
         bottom: 16,
@@ -43,17 +46,17 @@ export function SelfView({ videoRef, face, pose, status, message, showMouth = fa
       }}
     >
       {/* 머리부터 가슴, 양팔까지 보이도록 정면에서 비춥니다. */}
-      <Canvas
+      {!hidden && <Canvas
         camera={{ position: [0, LOOK_AT_Y, CAMERA_DISTANCE], fov: 35 }}
         onCreated={({ camera }) => camera.lookAt(0, LOOK_AT_Y, 0)}
       >
         <ambientLight intensity={1.5} />
         <directionalLight position={[3, 5, 4]} intensity={1.5} />
         {model && <TrackedCharacter face={face} pose={pose} model={model} showMouth={showMouth} />}
-      </Canvas>
+      </Canvas>}
 
-      <div style={{ position: "absolute", top: 6, left: 10 }}>내 모습</div>
-      {note ? (
+      {!hidden && <div style={{ position: "absolute", top: 6, left: 10 }}>내 모습</div>}
+      {hidden ? null : note ? (
         <div style={{ position: "absolute", inset: "auto 0 0 0", padding: "6px 10px", background: "rgba(0,0,0,.6)" }}>{note}</div>
       ) : paused ? (
         <div style={{ position: "absolute", inset: "auto 0 0 0", padding: "6px 10px", background: "rgba(0,0,0,.6)" }}>
@@ -84,3 +87,6 @@ export function SelfView({ videoRef, face, pose, status, message, showMouth = fa
     </div>
   );
 }
+
+// 절전 모드의 상자: 화면에 보이지 않고 눌리지도 않음 (안의 웹캠 영상만 남김)
+const hiddenBox = { position: "fixed", right: 16, bottom: 16, width: 1, height: 1, overflow: "hidden", opacity: 0, pointerEvents: "none" } as const;

@@ -4,6 +4,7 @@
 // HIDDEN_TICK_MS마다 한 번씩 인식합니다. (다른 탭·앱 사용함 + 다른 탭에서도 자리 이탈·졸음을 판정하기 위해)
 // 휴대폰 감지(물체 감지)는 options.phone이 켜져 있을 때만 초당 PHONE_HZ번 합니다. (휴대폰·학습기기 사용함이 아닐 때만 필요)
 // options.paused(공부 중지, #236)이면 웹캠을 완전히 끄고(카메라 불 꺼짐) 인식을 멈춥니다. 모델은 그대로 두고, 풀리면 웹캠만 다시 켭니다.
+// options.slow(절전 모드, #647)이면 화면이 보여도 숨긴 탭처럼 HIDDEN_TICK_MS마다 한 번만 인식합니다(얼굴·Pose 모두).
 // 결과는 매 프레임 바뀌므로 state가 아니라 ref에 담고, 쓰는 곳(캐릭터·집중 판정·가이드라인)이 필요한 값만 가져갑니다.
 // 웹캠 영상은 이 브라우저 안에서만 처리되고 어디로도 전송되지 않습니다.
 // 배경 확인(카메라가 돌아갔는지)은 1초마다 영상을 작게 줄여 칸별 평균 밝기 숫자로만 읽고, 그림은 남기지 않습니다.
@@ -36,7 +37,7 @@ const POSE_MODEL_URL =
 const LEFT = { shoulder: 11, elbow: 13, wrist: 15 };
 const RIGHT = { shoulder: 12, elbow: 14, wrist: 16 };
 const BG_INTERVAL_MS = 1000; // 배경 확인 간격 (제안서: 가이드라인 확인은 초당 1~2회)
-// 숨긴 탭에서 인식하는 간격. 자리 이탈(60초)·졸음(21초)을 재기엔 1초면 충분하고, 한 번에 15~19ms라 부담이 적습니다. (시험 2026-10-16)
+// 숨긴 탭·절전 모드에서 인식하는 간격. 자리 이탈(60초)·졸음(21초)을 재기엔 1초면 충분하고, 한 번에 15~19ms라 부담이 적습니다. (시험 2026-10-16)
 const HIDDEN_TICK_MS = 1000;
 // 휴대폰 감지: MediaPipe 물체 감지 EfficientDet-Lite0 (COCO의 "cell phone"). 근거: docs/판정-기준-근거.md 8절, 측정 2026-10-16
 // Lite0은 화면에 보이게 든 휴대폰을 96% 잡았고 Lite2(95%)와 비슷한데 더 가벼워서 골랐습니다.
@@ -78,7 +79,8 @@ export type TrackingStatus = "loading" | "ready" | "error";
 
 // options.phone: 휴대폰 감지를 켤지. 바꿔도 웹캠을 다시 켜지 않습니다(ref로 읽음).
 // options.paused: 웹캠을 끄고 인식을 멈출지 (공부 중지)
-export function useTracking(videoRef: RefObject<HTMLVideoElement | null>, options: { phone?: boolean; paused?: boolean } = {}) {
+// options.slow: 1초에 한 번만 인식할지 (절전 모드). 바꿔도 웹캠을 다시 켜지 않습니다(ref로 읽음).
+export function useTracking(videoRef: RefObject<HTMLVideoElement | null>, options: { phone?: boolean; paused?: boolean; slow?: boolean } = {}) {
   const face = useRef<FaceState>({ found: false, yaw: 0, pitch: 0, roll: 0, blink: 0, jaw: 0, ear: null, updatedAt: null });
   const phone = useRef<PhoneState>({ found: null });
   const phoneWanted = useRef(false);
@@ -86,6 +88,11 @@ export function useTracking(videoRef: RefObject<HTMLVideoElement | null>, option
   useEffect(() => {
     phoneWanted.current = wantPhone;
   }, [wantPhone]);
+  const slowRef = useRef(false);
+  const wantSlow = options.slow ?? false;
+  useEffect(() => {
+    slowRef.current = wantSlow;
+  }, [wantSlow]);
   // 중지: 아래 반복이 읽는 값(pausedRef)과, 웹캠을 끄고 켜는 함수(camera, 반복을 준비할 때 채움)
   const pausedRef = useRef(false);
   const camera = useRef<{ pause: () => void; resume: () => void } | null>(null);
@@ -396,12 +403,12 @@ export function useTracking(videoRef: RefObject<HTMLVideoElement | null>, option
       };
       const loop = () => {
         if (cancelled || !faceLandmarker) return;
-        if (!document.hidden) step();
+        if (!document.hidden && !slowRef.current) step();
         frameId = requestAnimationFrame(loop);
       };
       loop();
       stopHidden = workerInterval(HIDDEN_TICK_MS, () => {
-        if (document.hidden) step();
+        if (document.hidden || slowRef.current) step(); // 숨긴 탭, 절전 모드
       });
     }
 
