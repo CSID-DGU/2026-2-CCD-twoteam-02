@@ -1,10 +1,11 @@
 // 머리 위 표시등: 상태 색 동그라미와, 자리 이탈·졸음일 때 붙는 아이콘. 색이 없는 상태(돌아다님·공부 시작 전)는 그리지 않습니다.
-import { Billboard } from '@react-three/drei'
+// 이름표(NameTag) 안에 넣어 이름표 왼쪽에 같은 높이로 붙습니다(#642). 예전에는 머리 바로 위(1.85)라 높은 머리카락에 가렸습니다.
+// 앞에 있는 사람·물체에는 이름표와 같이 가려집니다.
 import { CanvasTexture, SRGBColorSpace } from 'three'
 import { LIGHT_COLOR, STATUS_ICON, lightOf } from './status'
 import type { PresenceStatus } from './status'
 
-const HEIGHT = 1.85 // 앉은 캐릭터 머리 위 높이 (머리에 가리지 않도록 조금 띄웁니다)
+const GAP = 0.04 // 이름표 왼쪽 끝과 표시등 사이
 const RADIUS = 0.16
 const BORDER = 0.03 // 바닥·벽과 구분되도록 두르는 테두리 두께
 const ICON_SIZE = 0.4
@@ -32,20 +33,21 @@ function emojiTexture(emoji: string) {
 function Icon({ emoji }: { emoji: string }) {
   const texture = emojiTexture(emoji)
   return (
-    <mesh position={[RADIUS + ICON_SIZE / 2 + 0.02, 0, 0.002]}>
+    // 표시등 왼쪽 (오른쪽은 이름표)
+    <mesh position={[-(RADIUS + ICON_SIZE / 2 + 0.02), 0, 0.002]}>
       <planeGeometry args={[ICON_SIZE, ICON_SIZE]} />
       <meshBasicMaterial map={texture} transparent />
     </mesh>
   )
 }
 
-export function StatusMarker({ x, z, status }: { x: number; z: number; status: PresenceStatus }) {
+// 이름표 왼쪽 끝을 (0, 0) 으로 보고 그 왼쪽에 그립니다. 방향(카메라를 향함)은 이름표의 Billboard 를 따릅니다.
+export function StatusMarker({ status }: { status: PresenceStatus }) {
   const icon = STATUS_ICON[status]
   const light = lightOf(status)
   if (!light) return null
   return (
-    // Billboard: 카메라가 어디서 보든 항상 정면을 향하게 돌려 줍니다. (2D 위쪽 시점, 3D 1인칭 모두)
-    <Billboard position={[x, HEIGHT, z]}>
+    <group position={[-(GAP + RADIUS + BORDER), 0, 0]}>
       <mesh>
         <circleGeometry args={[RADIUS + BORDER, 32]} />
         <meshBasicMaterial color="#20232a" />
@@ -55,6 +57,6 @@ export function StatusMarker({ x, z, status }: { x: number; z: number; status: P
         <meshBasicMaterial color={LIGHT_COLOR[light]} />
       </mesh>
       {icon && <Icon emoji={icon} />}
-    </Billboard>
+    </group>
   )
 }

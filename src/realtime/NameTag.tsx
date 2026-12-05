@@ -5,10 +5,12 @@
 // 한글도 시스템 폰트로 그대로 나옵니다. (StatusMarker 가 이모지를 그리는 방식과 같습니다)
 // 닉네임·단계 조합이 사람 수만큼뿐이라, 조합마다 한 번만 만들어 두고 다시 씁니다.
 import { Billboard } from '@react-three/drei'
+import type { ReactNode } from 'react'
 import { CanvasTexture, SRGBColorSpace } from 'three'
 import { MAX_LEVEL, titleOf } from '../level/levelLogic'
 
-const HEIGHT = 2.2 // 표시등(1.85)보다 위에 둡니다.
+// 앉은 캐릭터의 가장 높은 머리카락(삐죽 머리 끝 약 1.82)보다 위. 판 아래 끝이 약 2.0 (#642)
+const HEIGHT = 2.2
 const FONT = 64 // 캔버스에 그릴 글자 크기(픽셀)
 const PAD = 16
 const SCALE = 0.004 // 캔버스 픽셀 → 공간 크기
@@ -72,16 +74,18 @@ function nameTexture(name: string, level: number) {
 }
 
 // level: 칭호 단계(받은 위치 메시지의 lv). 없거나 0·이상한 값이면 닉네임만
-export function NameTag({ x, z, name, level }: { x: number; z: number; name: string; level?: number }) {
+// children: 이름표 왼쪽 끝에 붙일 것(표시등, StatusMarker). 이름표와 같이 카메라를 향해 돕니다(#642)
+export function NameTag({ x, z, name, level, children }: { x: number; z: number; name: string; level?: number; children?: ReactNode }) {
   const { texture, w, h } = nameTexture(name, level ?? 0)
   return (
     // Billboard: 카메라가 어디서 보든 항상 정면을 향하게 돌려 줍니다.
     <Billboard position={[x, HEIGHT, z]}>
-      {/* 나무 잎·지붕 같은 앞 물체에 글자가 가려 잘리지 않게, 깊이 검사 없이 장면을 다 그린 뒤 맨 위에 그림 */}
+      {/* 앞에 있는 사람·물체에는 가려집니다(그 사람 뒤에 있는 것이니까, #642). 머리카락보다 높이 있어 자기 머리에는 안 가림 */}
       <mesh renderOrder={TAG_ORDER}>
         <planeGeometry args={[w * SCALE, h * SCALE]} />
-        <meshBasicMaterial map={texture} transparent depthWrite={false} depthTest={false} />
+        <meshBasicMaterial map={texture} transparent depthWrite={false} />
       </mesh>
+      <group position={[-(w * SCALE) / 2, 0, 0]}>{children}</group>
     </Billboard>
   )
 }
