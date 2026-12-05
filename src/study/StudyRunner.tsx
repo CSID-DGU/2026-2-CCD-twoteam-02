@@ -144,7 +144,7 @@ export function StudyRunner({ face, pose, phone, baseline, onRecalibrate, paused
   useEffect(() => {
     if (!segments.current || !judging) return
     segments.current = stepSegments(segments.current, {
-      now: steadyNow(), status: focus.status, studyMs: focus.studyMs, pendingMs: focus.pendingMs, hold,
+      now: steadyNow(), status: focus.status, studyMs: focus.studyMs, pendingMs: focus.pendingMs, pendingAfterRed: focus.pendingAfterRed, hold,
     })
   }, [focus, hold, judging])
 
