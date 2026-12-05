@@ -298,7 +298,7 @@ function BranchSpace({ branch, info }: { branch: BranchLayout; info: BranchInfo 
   );
   const [studyStatus, setStudyStatus] = useState<PresenceStatus>("idle"); // 앉아 있을 때의 집중 상태
   const [studyDialogOpen, setStudyDialogOpen] = useState(false); // 공부 시작 창이 떠 있는지 (중지 중 포함: 캐릭터·시점·단축키를 막음)
-  const [studyPaused, setStudyPaused] = useState(false); // 공부 중지 중 (#236). 안내 문구와 메뉴의 나가기 버튼에 씀
+  const [studyPaused, setStudyPaused] = useState(false); // 공부 중지 중 (#236). 안내 문구와 둘러보기 막기에 씀
   const [powerSave, setPowerSaveActive] = useState(false); // 절전 모드 중 (#647). 3D 를 멈추고 절전 화면을 덮음
   // 지점 위에 띄운 창(내 기록·친구·프로필). 페이지를 옮기지 않아 닫으면 자리·타이머가 그대로입니다. (#70)
   const [panel, setPanel] = useState<PanelView | null>(null);
@@ -449,7 +449,8 @@ function BranchSpace({ branch, info }: { branch: BranchLayout; info: BranchInfo 
     if (!still) return;
     return workerInterval(SEND_INTERVAL_MS, () => moveNow.current(pos.current.x, pos.current.z, bodyHeading.current));
   }, [still]);
-  const endFromPowerSave = useCallback(() => stand.confirmStand.current?.(), [stand.confirmStand]);
+  // 일어나기 ("공부를 끝낼까요?" 창): 절전 화면의 공부 끝내기, 중지 막대의 일어나기 (#649)
+  const askStand = useCallback(() => stand.confirmStand.current?.(), [stand.confirmStand]);
 
   // ── 카페: 빈자리에 앉으면 내 자리, 일어나면 놓기 (#44, useCafeSeat) ──
   const cafe = useCafeSeat(isCafe ? BRANCH_ID : null, seat !== null, setMySeat, "all", channel.no);
@@ -591,7 +592,7 @@ function BranchSpace({ branch, info }: { branch: BranchLayout; info: BranchInfo 
           : mySeat === null
             ? noSeatText
             : `${mySeat}번 좌석이 내 자리예요 · 파란 의자로 가세요`;
-  const hint = kioskOpen || orderOpen || bookOpen || panelOpen || conflict || meetingOpen || elevatorOpen || boardOpen ? "" : studyPaused ? "⏸ 중지 중 · 다시 시작을 누르면 이어서 공부해요" : cafeMessage ? cafeMessage : quickNote ? quickNote : touchNote ? touchNote : aimOn && aim.target && aimWins(placeReady, true) ? flick.target ? `${aim.target.name} · ${K.flick} 딱밤 · ${K.interact} 프로필 보기` : `${aim.target.name} · ${K.interact} 프로필 보기` : seat !== null ? walkHint + eatHint : touch ? `${walkHint}${eatHint}\n${viewHint}` : `${walkHint}${eatHint}\nShift 달리기 · ${K.emoteWheel} 감정표현 · ${viewHint}`; // 할 일 한 줄, 조작 키는 다음 줄
+  const hint = kioskOpen || orderOpen || bookOpen || panelOpen || conflict || meetingOpen || elevatorOpen || boardOpen ? "" : studyPaused ? `⏸ 중지 중 · 다시 시작을 누르면 이어서 공부해요 · ${K.interact} 일어나기` : cafeMessage ? cafeMessage : quickNote ? quickNote : touchNote ? touchNote : aimOn && aim.target && aimWins(placeReady, true) ? flick.target ? `${aim.target.name} · ${K.flick} 딱밤 · ${K.interact} 프로필 보기` : `${aim.target.name} · ${K.interact} 프로필 보기` : seat !== null ? walkHint + eatHint : touch ? `${walkHint}${eatHint}\n${viewHint}` : `${walkHint}${eatHint}\nShift 달리기 · ${K.emoteWheel} 감정표현 · ${viewHint}`; // 할 일 한 줄, 조작 키는 다음 줄
 
   return (
     <>
@@ -604,7 +605,7 @@ function BranchSpace({ branch, info }: { branch: BranchLayout; info: BranchInfo 
           key={seatSpot.no}
           spot={seatSpot}
           onArrive={handleArrive}
-          paused={studyDialogOpen || panelOpen}
+          paused={studyDialogOpen || panelOpen || studyPaused /* 중지 중에는 둘러보지 않음 (#236) */}
           walls={branch.walls}
         />
       ) : view === "first" ? (
@@ -741,10 +742,11 @@ function BranchSpace({ branch, info }: { branch: BranchLayout; info: BranchInfo 
         rules={branch.rules}
         breakTime={classNow?.phase === "break" ? { leftMs: classNow.leftMs } : null}
         onPowerSave={setPowerSaveActive}
+        onStand={askStand}
       />
     )}
     {/* 절전 모드 화면 (#647): 같이 공부하는 인원(나 포함, 표시등이 켜진 사람) */}
-    {powerSave && <PowerSaveView place="이 지점" studying={1 + others.filter((o) => o.status !== "idle").length} onEnd={endFromPowerSave} />}
+    {powerSave && <PowerSaveView place="이 지점" studying={1 + others.filter((o) => o.status !== "idle").length} onEnd={askStand} />}
     {bell && <ClassBellNotice key={bell} phase={bell} onDone={() => setBell(null)} />}
     {entry && !bell && <EntryNotice text={entry} onDone={() => setEntry(null)} />}
     {/* 칭호가 오르면 잠깐 뜨는 축하 카드. 누를 것도 초점도 없어 공부(타이머·판정)를 끊지 않습니다. */}
@@ -793,7 +795,7 @@ function BranchSpace({ branch, info }: { branch: BranchLayout; info: BranchInfo 
       suspendLookRef={suspendLook}
       disabled={kioskOpen || orderOpen || bookOpen || panelOpen || conflict !== null || meetingOpen || elevatorOpen || boardOpen || seat !== null || !emotesAllowed(branch.rules)}
     />
-    {session && <SceneMenu myId={session.user.id} onOpen={setPanel} onLobby={studyPaused ? undefined : goLobby} lobbyLabel={toward(outside.title)} onTracking={studyPaused ? undefined : goTracking} top={!touch && showPerf ? <PerfReadout perf={perf} /> : undefined} />}
+    {session && <SceneMenu myId={session.user.id} onOpen={setPanel} onLobby={goLobby} lobbyLabel={toward(outside.title)} onTracking={goTracking} top={!touch && showPerf ? <PerfReadout perf={perf} /> : undefined} />}
     {/* placeKey: 다른 층 자리(1층 키오스크에서 받은 2층 자리)도 넣어야 받자마자 영수증이 뜸. canRelease: 앉아 있는 동안은 반납 숨김 */}
     {session && (
       <SeatTimeCorner

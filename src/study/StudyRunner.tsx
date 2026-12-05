@@ -54,10 +54,11 @@ type Props = {
   onRunEnd?: (studyMs: number) => void
   // 강의실 공동 시간표(캠빛 강의동)의 쉬는 시간: 남은 시간. 있으면 타이머·기록·판정만 멈추고, 캐릭터·버튼은 사용자 중지와 따로 (#설계 6절)
   breakTime?: { leftMs: number } | null
+  onStand?: () => void // 중지 중 [일어나기] ("공부를 끝낼까요?" 창, #649)
   large?: boolean // 절전 모드 (#647): 3D 대신 이 막대를 화면 가운데에 크게 (PowerSaveView 와 같이)
 }
 
-export function StudyRunner({ face, pose, phone, baseline, onRecalibrate, paused, onPausedChange, choice, userId, sessionId, condition, onStatus, onChangeSubject, titleBaseSeconds = null, onLevelUp, onRunEnd, breakTime = null, large = false }: Props) {
+export function StudyRunner({ face, pose, phone, baseline, onRecalibrate, paused, onPausedChange, choice, userId, sessionId, condition, onStatus, onChangeSubject, titleBaseSeconds = null, onLevelUp, onRunEnd, breakTime = null, onStand, large = false }: Props) {
   // 멈춤 = 사용자가 누른 중지(paused) 또는 강의실 쉬는 시간(breakTime). 판정·기록·표시등은 둘 다 멈추고,
   // 화면(다시 시작 버튼·캐릭터 얼림)은 사용자 중지만 따릅니다. 쉬는 시간이 끝나면 저절로 이어 갑니다.
   const breakNow = breakTime !== null
@@ -291,7 +292,8 @@ export function StudyRunner({ face, pose, phone, baseline, onRecalibrate, paused
   }
 
   if (paused) {
-    // 중지 중: 보류 시간은 버려지므로 확정 시간만 보여 줍니다. 다시 맞추기·과목 바꾸기는 숨깁니다.
+    // 중지 중: 보류 시간은 버려지므로 확정 시간만 보여 줍니다. 다시 맞추기는 웹캠이 꺼져 있어 숨깁니다.
+    // 과목 바꾸기·일어나기는 공부 중일 때처럼 됩니다(#649). 일어나면 중지 전까지 저장하고 중지한 시간은 넣지 않습니다.
     return (
       <div style={bar}>
         <span>📘 {choice.subject.name}</span>
@@ -303,6 +305,14 @@ export function StudyRunner({ face, pose, phone, baseline, onRecalibrate, paused
         <button type="button" style={{ ...styles.button, ...styles.resume }} onClick={resume}>
           ▶ 다시 시작
         </button>
+        <button type="button" style={styles.button} onClick={onChangeSubject}>
+          과목 바꾸기
+        </button>
+        {onStand && (
+          <button type="button" style={styles.button} onClick={onStand}>
+            일어나기 ({keyLabel(keymap.interact)})
+          </button>
+        )}
       </div>
     )
   }
