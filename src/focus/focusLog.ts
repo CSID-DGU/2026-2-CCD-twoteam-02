@@ -11,7 +11,7 @@ export type FocusLogRow = {
   hidden: boolean; // 다른 탭
   windowFocused: boolean; // false면 다른 앱·다른 창
   allowOtherScreen: boolean; // 다른 탭·앱 사용함
-  allowDevices: boolean; // 휴대폰·학습기기 사용함
+  allowDevices: boolean; // 학습기기로 사용함
   face: boolean; // 얼굴 찾음
   faceAgeMs: number | null; // 마지막 인식 뒤 지난 시간 (인식이 멈췄는지 확인용)
   body: boolean | null; // 몸(Pose) 찾음, null = 모름

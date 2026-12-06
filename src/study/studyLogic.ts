@@ -9,7 +9,7 @@ export const MIN_CHUNK_MS = 1000; // 이보다 짧은 조각은 저장하지 않
 
 // 공부 시작 창에서 켠 허용을 study_logs.devices(text[])에 담는 값. 켠 것만 넣습니다. (#172)
 //   other_screen: ⓐ 다른 탭·앱 사용함 (다른 화면 판정 끔)
-//   learning_device: ⓑ 휴대폰·학습기기 사용함 (휴대폰 판정 끔)
+//   learning_device: ⓑ 학습기기로 사용함 (휴대폰 판정 끔)
 export const OTHER_SCREEN = 'other_screen'
 export const LEARNING_DEVICE = 'learning_device'
 //   phone_bind: 폰 묶기 (#658). 휴대폰을 웹캠 대신 폰의 움직임 센서로 봄. 기록을 나눠 볼 때 씀

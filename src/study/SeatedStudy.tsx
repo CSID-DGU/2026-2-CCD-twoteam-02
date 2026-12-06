@@ -86,7 +86,7 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
     setSeenView(boundPhone.view)
     if (boundPhone.view !== 'lost') setHideReconnect(false)
   }
-  // 얼굴·팔을 같은 웹캠 영상으로 한 번에 추적합니다. 휴대폰 감지는 휴대폰·학습기기 사용함이 아닐 때만 켭니다.
+  // 얼굴·팔을 같은 웹캠 영상으로 한 번에 추적합니다. 휴대폰 감지는 학습기기로 사용함이 아닐 때만 켭니다.
   const [calibrating, setCalibrating] = useState(false)
   const [calibrated, setCalibrated] = useState(false) // 보정을 마쳤거나 건너뛰었는지
   // 쉬는 시간에도 웹캠을 끕니다(사용자 중지와 같음). 다만 막 앉아 공부 시작 창·자세 맞추기 중이면 켜 둡니다(cameraOffNow).

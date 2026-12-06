@@ -43,7 +43,7 @@
 // 기준 시간 안에 돌아오면 그동안은 보류했다가 인정하고, 넘기면 "가이드라인 이탈"이 되어 시간이 멈춥니다.
 // 두 허용 설정과 상관없이 적용합니다. (Pose 결과가 없으면 무시)
 //
-// 휴대폰: "휴대폰·학습기기 사용함"이 아닐 때만, 휴대폰이 화면에 PHONE_SECONDS 넘게 연속으로 잡히면 "휴대폰 사용"이 되고 시간이 멈춥니다.
+// 휴대폰: "학습기기로 사용함"이 아닐 때만, 휴대폰이 화면에 PHONE_SECONDS 넘게 연속으로 잡히면 "휴대폰 사용"이 되고 시간이 멈춥니다.
 // 한 번 잡혔다고 바로 멈추지 않는 것은 비슷한 물건을 순간적으로 휴대폰으로 착각하는 경우를 거르기 위해서입니다.
 // 화면 밖(책상 아래 등)에서 쓰는 휴대폰은 잡지 못합니다. (docs/판정-기준-근거.md 8절)
 
@@ -88,7 +88,7 @@ export type ScreenInput = {
   pageHidden: boolean; // 다른 탭으로 가서 이 페이지가 안 보임 (얼굴 인식은 1초마다 계속)
   windowFocused: boolean; // 이 브라우저 창이 선택돼 있음 (다른 앱을 누르면 false)
   allowOtherScreen: boolean; // ⓐ "다른 탭·앱 사용함" → 다른 화면 판정 안 함
-  allowDevices: boolean; // ⓑ "휴대폰·학습기기 사용함" → 휴대폰 판정 안 함
+  allowDevices: boolean; // ⓑ "학습기기로 사용함" → 휴대폰 판정 안 함
   lastInputMs?: number | null; // 마지막 키보드·마우스 입력 시각 (눈 감음·엎드림 판정에서 깨어 있음의 근거)
 };
 
@@ -192,7 +192,7 @@ export function nextFocusState(
   const stale = given.updatedAt != null && nowMs - given.updatedAt > STALE_SECONDS * 1000;
   const input: FocusInput = stale ? { ...given, found: false, bodyFound: null, phone: null } : given;
 
-  // 휴대폰: 휴대폰·학습기기 사용함이 아닐 때만 연속으로 잡힌 시간을 잽니다. 한 번이라도 안 잡히면 0부터 다시.
+  // 휴대폰: 학습기기로 사용함이 아닐 때만 연속으로 잡힌 시간을 잽니다. 한 번이라도 안 잡히면 0부터 다시.
   const phoneSince = !screen.allowDevices && input.phone === true ? prev.phoneSince ?? nowMs : null;
   const phoneSeconds = phoneSince === null ? 0 : (nowMs - phoneSince) / 1000;
   const offScreenStop = (screen.pageHidden || !screen.windowFocused) && !screen.allowOtherScreen;
