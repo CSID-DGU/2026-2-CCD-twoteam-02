@@ -208,7 +208,7 @@ const PHONE_MODES: { mode: PhoneMode; label: string; hint: string }[] = [
   {
     mode: 'bind',
     label: '📱 폰 묶기',
-    hint: 'QR 로 폰을 연결해 책상에 놓아 둡니다. 폰을 들거나 다른 앱으로 가면 5초 뒤부터 휴대폰 사용으로 봐요. 웹캠으로는 휴대폰을 찾지 않아 컴퓨터 부담이 줄어요.',
+    hint: 'QR 로 폰을 연결해 책상에 놓아 둡니다. 폰을 들면 5초 뒤부터, 다른 앱으로 가면 바로 휴대폰 사용으로 봐요. 웹캠으로는 휴대폰을 찾지 않아 컴퓨터 부담이 줄어요.',
   },
   {
     mode: 'webcam',
