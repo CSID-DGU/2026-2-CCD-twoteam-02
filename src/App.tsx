@@ -24,6 +24,7 @@ import { rememberCondition } from './study/condition'
 import { cornerButton } from './menu/cornerStyle' // 우측 상단 버튼 공통 모양
 import { BagLayer } from './planner/BagLayer' // 가방: 스터디 플래너·메모장
 import { useSession } from './auth/useSession'
+import { PhonePage } from './phone/PhonePage' // 폰 묶기 폰 화면 (#658)
 
 
 // 로그인한 사람만 통과시키고, 아니면 /login 으로 보냅니다.
@@ -175,6 +176,8 @@ function SignedInBag() {
 }
 
 function App() {
+  // 폰 묶기의 폰 화면(/phone/코드)은 로그인 없이 QR 로 여는 화면이라, 접속 상태·채팅·탭 양보와 상관없이 따로 그립니다. (#658)
+  if (window.location.pathname === '/phone' || window.location.pathname.startsWith('/phone/')) return <PhonePage />
   // BrowserRouter: 주소창의 경로(/space 등)를 읽어 맞는 화면을 고르고, 새로고침 없이 화면을 바꿉니다.
   return (
     <BrowserRouter>

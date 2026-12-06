@@ -1,4 +1,4 @@
-// 공부 시작 창: 과목과 두 가지 허용(다른 탭·앱 사용, 휴대폰·학습기기 사용)을 고릅니다. 내 자리에 앉으면 뜹니다.
+// 공부 시작 창: 과목, 다른 탭·앱 사용, 휴대폰을 어떻게 볼지(폰 묶기·웹캠으로 감지·사용함)를 고릅니다. 내 자리에 앉으면 뜹니다.
 // 과목 (#369): 평소에는 과목 칩과 [+ 새 과목]만 보이고, 누르면 이름 칸이 열립니다. 정리한 과목은 빠집니다.
 //   "과목 관리"를 누르면 이 창 안에서 과목 관리(이름 바꾸기·정리·지우기) 화면으로 바뀝니다.
 import { lockedSettings } from '../space/rulesLogic'
@@ -13,7 +13,17 @@ import { PHONE_SECONDS } from '../focus/focusLogic'
 import { READING_SUBJECT } from '../library/libraryLogic'
 
 // allowOtherScreen: ⓐ 다른 탭·앱 사용함 (다른 화면 판정 끔), allowDevices: ⓑ 휴대폰·학습기기 사용함 (휴대폰 판정 끔). 따로 켤 수 있습니다. (#172)
-export type StudyChoice = { subject: Subject; allowOtherScreen: boolean; allowDevices: boolean }
+// bindPhone: 폰 묶기 (#658). 휴대폰을 웹캠 대신 폰의 움직임 센서로 봅니다. allowDevices 와 같이 켜지지 않습니다.
+export type StudyChoice = { subject: Subject; allowOtherScreen: boolean; allowDevices: boolean; bindPhone: boolean }
+
+// 휴대폰을 어떻게 볼지. 셋 중 하나만 고릅니다.
+//   bind: 폰 묶기 (폰을 놓아 두면 공부, 들면 휴대폰 사용), webcam: 웹캠으로 감지 (지금 방식), allow: 휴대폰·학습기기 사용함
+type PhoneMode = 'bind' | 'webcam' | 'allow'
+const PHONE_MODE_KEY = 'dooteum.phoneMode' // 마지막으로 고른 방식 (이 브라우저에 기억)
+function savedPhoneMode(): PhoneMode {
+  const saved = localStorage.getItem(PHONE_MODE_KEY)
+  return saved === 'bind' || saved === 'allow' ? saved : 'webcam'
+}
 
 type Props = Pick<SubjectsApi, 'subjects' | 'loading' | 'loadError' | 'addSubject' | 'renameSubject' | 'setColor' | 'setArchived' | 'removeSubject'> & {
   onStart: (choice: StudyChoice) => void
@@ -29,7 +39,16 @@ export function StartStudyDialog({ subjects, loading, loadError, addSubject, ren
   const [managing, setManaging] = useState(false) // 과목 관리 화면
   const [newName, setNewName] = useState('')
   const [allowOtherScreen, setAllowOtherScreen] = useState(fixed.allowOtherScreen ?? false) // 기본은 둘 다 사용 안 함 (고정이면 그 값)
-  const [allowDevices, setAllowDevices] = useState(fixed.allowDevices ?? false)
+  // 건물 규칙으로 휴대폰 사용함이 고정이면 그것만, 사용 안 함이 고정이면 묶기·웹캠 중에서 고릅니다.
+  const [phoneMode, setPhoneMode] = useState<PhoneMode>(() => {
+    if (fixed.allowDevices === true) return 'allow'
+    const saved = savedPhoneMode()
+    return fixed.allowDevices === false && saved === 'allow' ? 'webcam' : saved
+  })
+  const pickPhoneMode = (mode: PhoneMode) => {
+    setPhoneMode(mode)
+    localStorage.setItem(PHONE_MODE_KEY, mode)
+  }
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -158,15 +177,13 @@ export function StartStudyDialog({ subjects, loading, loadError, addSubject, ren
           다른 탭·앱 사용함{fixed.allowOtherScreen !== null && ' (이 건물은 고정)'}
           <div style={styles.hint}>켜면 다른 탭·다른 앱을 써도 공부로 인정합니다. 자리 이탈·졸음 판정은 그대로입니다.</div>
         </label>
-        <label style={{ ...styles.check, ...(fixed.allowDevices !== null ? styles.fixed : null) }}>
-          <input type="checkbox" checked={allowDevices} disabled={fixed.allowDevices !== null} onChange={(e) => setAllowDevices(e.target.checked)} />{' '}
-          휴대폰·학습기기 사용함{fixed.allowDevices !== null && ' (이 건물은 고정)'}
-          <div style={styles.hint}>켜면 휴대폰·패드 등이 카메라에 보여도 공부로 인정합니다. 자리 이탈·졸음 판정은 그대로입니다.</div>
-          {/* 사용 안 함이면 휴대폰이 3초 넘게 화면에 보일 때 빨간불이 되므로 미리 알립니다. (focusLogic PHONE_SECONDS) */}
-          {!allowDevices && (
-            <div style={styles.hint}>📱 휴대폰은 카메라에 보이지 않게 치워 두세요. 화면에 {PHONE_SECONDS}초 넘게 보이면 공부 시간이 멈춥니다.</div>
-          )}
-        </label>
+        <div style={{ ...styles.label, marginTop: 4 }}>휴대폰{fixed.allowDevices !== null && <span style={styles.hint}> (이 건물은 고정)</span>}</div>
+        {PHONE_MODES.filter((m) => fixed.allowDevices === null || (fixed.allowDevices ? m.mode === 'allow' : m.mode !== 'allow')).map((m) => (
+          <label key={m.mode} style={styles.radio}>
+            <input type="radio" name="phoneMode" checked={phoneMode === m.mode} onChange={() => pickPhoneMode(m.mode)} /> {m.label}
+            {phoneMode === m.mode && <div style={styles.hint}>{m.hint}</div>}
+          </label>
+        ))}
 
         <div style={styles.actions}>
           <button type="button" style={styles.secondary} onClick={onCancel}>
@@ -176,7 +193,7 @@ export function StartStudyDialog({ subjects, loading, loadError, addSubject, ren
             type="button"
             style={{ ...styles.primary, opacity: picked ? 1 : 0.5 }}
             disabled={!picked}
-            onClick={() => picked && onStart({ subject: picked, allowOtherScreen, allowDevices })}
+            onClick={() => picked && onStart({ subject: picked, allowOtherScreen, allowDevices: phoneMode === 'allow', bindPhone: phoneMode === 'bind' })}
           >
             {picked ? `${picked.name} 공부 시작` : '과목을 골라 주세요'}
           </button>
@@ -185,6 +202,26 @@ export function StartStudyDialog({ subjects, loading, loadError, addSubject, ren
     </div>
   )
 }
+
+// 휴대폰 방식 고르기 칸
+const PHONE_MODES: { mode: PhoneMode; label: string; hint: string }[] = [
+  {
+    mode: 'bind',
+    label: '📱 폰 묶기',
+    hint: 'QR 로 폰을 연결해 책상에 놓아 둡니다. 폰을 들거나 다른 앱으로 가면 5초 뒤부터 휴대폰 사용으로 봐요. 웹캠으로는 휴대폰을 찾지 않아 컴퓨터 부담이 줄어요.',
+  },
+  {
+    mode: 'webcam',
+    label: '📷 웹캠으로 감지',
+    // 휴대폰이 3초 넘게 화면에 보이면 빨간불이 되므로 미리 알립니다. (focusLogic PHONE_SECONDS)
+    hint: `휴대폰은 카메라에 보이지 않게 치워 두세요. 화면에 ${PHONE_SECONDS}초 넘게 보이면 공부 시간이 멈춥니다.`,
+  },
+  {
+    mode: 'allow',
+    label: '휴대폰·학습기기 사용함',
+    hint: '휴대폰·패드 등이 카메라에 보여도 공부로 인정합니다. 자리 이탈·졸음 판정은 그대로입니다.',
+  },
+]
 
 const styles: Record<string, CSSProperties> = {
   backdrop: {
@@ -214,6 +251,7 @@ const styles: Record<string, CSSProperties> = {
     color: '#fff', font: 'inherit',
   },
   check: { cursor: 'pointer', marginTop: 4 },
+  radio: { display: 'block', cursor: 'pointer' }, // 휴대폰 방식 (한 줄에 하나)
   fixed: { cursor: 'default', opacity: 0.75 }, // 건물 규칙으로 고정된 칸
   rule: { padding: '8px 10px', borderRadius: 8, background: 'rgba(212,178,90,.15)', color: '#e9d39a', fontSize: 13 }, // 건물 안내
   actions: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 },
