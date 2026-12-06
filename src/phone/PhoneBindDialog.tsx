@@ -16,8 +16,8 @@ const VIEW_TEXT: Record<BoundView, string> = {
   lost: '폰과 연결이 끊겼어요. 폰에서 페이지를 다시 열거나 QR 을 다시 찍어 주세요',
   waiting: '폰에서 [시작하기]를 눌러 움직임 센서를 허용해 주세요',
   nosensor: '이 폰은 움직임 센서를 쓸 수 없어요. 다른 폰이나 다른 방식을 골라 주세요',
-  settling: '폰을 평평한 곳에 화면이 위나 아래로 가게 놓아 두세요 (2초)',
-  lifted: '폰을 평평한 곳에 놓아 두세요 (2초)',
+  settling: '폰을 눕히거나 세워서 가만히 두세요 (2초)',
+  lifted: '폰을 눕히거나 세워서 가만히 두세요 (2초)',
   hidden: '폰에서 이 페이지로 돌아와 주세요',
   placed: '놓였어요!',
 }
@@ -54,7 +54,7 @@ export function PhoneBindDialog({ code, view, mode, onReady, onCancel, onNewCode
   const steps = [
     { done: connected, text: '폰 카메라로 QR 찍기 (전에 연 폰 화면이 있으면 그 화면을 열기)' },
     { done: connected && view !== 'waiting' && view !== 'nosensor', text: '폰에서 [시작하기] 누르기' },
-    { done: view === 'placed', text: '폰을 평평한 곳에 놓아 두기' },
+    { done: view === 'placed', text: '폰을 눕히거나 세워서 가만히 두기' },
   ]
 
   return (

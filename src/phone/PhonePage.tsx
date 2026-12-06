@@ -1,6 +1,6 @@
 // 폰 묶기 (#658) 폰 화면 (/phone/코드). PC 의 QR 을 찍으면 열립니다. 로그인하지 않아도 됩니다.
 //
-// 폰을 평평한 곳에 놓아 두면 "놓임", 집어 들거나(기울기·돌림·밀기·화면 만짐) 다른 앱·잠금으로 가면 "들림"으로 PC 에 알립니다.
+// 폰을 눕히거나 세워서 가만히 두면 "놓임", 집어 들거나(기울기·돌림·밀기·화면 만짐) 다른 앱·잠금으로 가면 "들림"으로 PC 에 알립니다.
 // 판정은 phoneLogic.ts 의 순수 로직이 하고, 여기서는 센서 값을 넘기고 상태를 보내고 화면을 그립니다.
 //
 // 쓰는 브라우저 기능
@@ -239,7 +239,7 @@ export function PhonePage() {
     <pre style={styles.debug}>
       {[
         `phase ${phase}  sensor ${snap.sensor}  wake ${wake}`,
-        `flat ${m.readout.flat.toFixed(1)}°  tilt ${m.readout.tilt.toFixed(1)}° (> ${sense.TILT_DEG})`,
+        `tilt ${m.readout.tilt.toFixed(1)}° (> ${sense.TILT_DEG})`,
         `rot ${m.readout.rot.toFixed(1)}°/s (> ${sense.TURN_DEG_S})  acc ${m.readout.acc.toFixed(2)} (> ${m.readout.pushLimit.toFixed(2)})`,
         `noise ${m.noise.toFixed(3)}  떨림 ${m.tremors}  들림 ${m.lifts}  이유 ${m.reason ?? '-'}`,
         `sense ${Object.entries(sense).map(([k, v]) => `${k}=${v}`).join(',')}`,
@@ -319,9 +319,9 @@ const HALT: Record<'paused' | 'break', { color: string; text: string; help: stri
 const BIG: Record<PhonePhase, { color: string; text: string; help: string }> = {
   waiting: { color: '#374151', text: '준비', help: '[시작하기]를 누르고 움직임 센서를 허용해 주세요.' },
   nosensor: { color: '#7f1d1d', text: '센서 없음', help: '이 기기는 움직임 센서를 쓸 수 없어요. PC 에서 다른 방식을 골라 주세요.' },
-  settling: { color: '#a16207', text: '놓아 두세요', help: '화면이 위나 아래로 가게 평평한 곳에 놓고 2초 동안 그대로 두세요.' },
+  settling: { color: '#a16207', text: '놓아 두세요', help: '책상에 눕히거나 벽에 세워서 2초 동안 그대로 두세요.' },
   placed: { color: '#15803d', text: '놓여 있어요', help: '이대로 두고 공부하세요. 폰을 들거나 다른 앱으로 가면 PC 에 알려요.' },
-  lifted: { color: '#b91c1c', text: '폰을 들었어요', help: '다시 평평한 곳에 놓아 두세요. 5초 넘게 들고 있으면 휴대폰 사용으로 봐요.' },
+  lifted: { color: '#b91c1c', text: '폰을 들었어요', help: '다시 눕히거나 세워서 가만히 두세요. 5초 넘게 들고 있으면 휴대폰 사용으로 봐요.' },
   hidden: { color: '#b91c1c', text: '페이지를 벗어남', help: '다른 앱으로 가면 바로 휴대폰 사용으로 봐요. 이 페이지로 돌아와 다시 놓아 두세요.' },
 }
 

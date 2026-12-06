@@ -9,8 +9,9 @@
 
 // ── 기준값 (폰) ─────────────────────────────────────────────
 // 실제 폰으로 맞출 임시값입니다. /phone?debug=1 로 수치를 보고, ?sense=TILT_DEG=15,PUSH_ACC=3 처럼 주소로 바꿔 시험합니다.
+// 놓임은 방향을 보지 않습니다(눕혀도, 벽에 세워 둬도 됨). 폰을 실제로 쓰려면 이 페이지 화면을 만지거나(들림)
+// 다른 앱으로 가야(벗어남) 하므로, 방향 대신 "가만히 있는지"만 봅니다.
 export const SENSE = {
-  FLAT_DEG: 15, // 놓임으로 보려면 화면이 위나 아래를 향한 채 이 각도 안으로 평평해야 함
   SETTLE_MS: 2000, // 이만큼 가만히 있어야 놓임
   STILL_ROT: 10, // 가만히: 회전 속도(도/초)가 이보다 작음
   STILL_ACC: 0.4, // 가만히: 움직임 가속도(m/s², 중력 뺌)가 이보다 작음
@@ -66,13 +67,13 @@ export type MotionState = {
   tremors: number // 떨림 횟수 (수치 보기용)
   lifts: number // 들린 횟수
   reason: LiftReason | null // 마지막으로 들린 이유
-  readout: { tilt: number; flat: number; rot: number; acc: number; pushLimit: number } // 수치 보기용
+  readout: { tilt: number; rot: number; acc: number; pushLimit: number } // 수치 보기용
 }
 
 export const initialMotion: MotionState = {
   phase: 'settling', gravity: null, base: null, stillSince: null, turnSince: null, pushSince: null,
   noise: 0, bias: { x: 0, y: 0, z: 0 }, lastTremor: null, tremors: 0, lifts: 0, reason: null,
-  readout: { tilt: 0, flat: 90, rot: 0, acc: 0, pushLimit: SENSE.PUSH_ACC },
+  readout: { tilt: 0, rot: 0, acc: 0, pushLimit: SENSE.PUSH_ACC },
 }
 
 const len = (v: Vec) => Math.hypot(v.x, v.y, v.z)
@@ -99,15 +100,13 @@ export function stepMotion(s: MotionState, sample: MotionSample, sense: Sense = 
   const acc = sample.motion ? len(sample.motion) : len(sub(sample.gravity, gravity))
   const rawRot = sample.rotation ?? { x: 0, y: 0, z: 0 }
   const rot = len(sub(rawRot, s.bias))
-  // 평평함: 중력이 화면과 수직(z 축)에서 얼마나 벗어났는지. 화면이 위든 아래든 됩니다.
-  const flat = Math.acos(Math.min(1, Math.abs(gravity.z) / (len(gravity) || 1))) * DEG
   const pushLimit = sense.PUSH_ACC + sense.NOISE_K * s.noise
   const tilt = s.base ? angle(gravity, s.base) : 0
-  const next: MotionState = { ...s, gravity, readout: { tilt, flat, rot, acc, pushLimit } }
+  const next: MotionState = { ...s, gravity, readout: { tilt, rot, acc, pushLimit } }
 
   if (s.phase !== 'placed') {
-    // 놓아 두기를 기다리는 중: 평평하고 가만히 SETTLE_MS 이어지면 놓임
-    const still = flat <= sense.FLAT_DEG && rot < sense.STILL_ROT && acc < sense.STILL_ACC
+    // 놓아 두기를 기다리는 중: 어느 방향이든 가만히 SETTLE_MS 이어지면 놓임
+    const still = rot < sense.STILL_ROT && acc < sense.STILL_ACC
     if (!still) return { ...next, stillSince: null }
     const stillSince = s.stillSince ?? t
     if (t - stillSince < sense.SETTLE_MS) return { ...next, stillSince }
