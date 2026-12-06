@@ -6,7 +6,7 @@ import type { FocusInput, FocusState } from "./focusLogic";
 import type { Baseline } from "./calibration";
 import { workerInterval } from "../lib/workerInterval";
 
-// 두 허용 값은 따로 켜고 끕니다 (#172). allowOtherScreen: 다른 탭·앱 사용함, allowDevices: 휴대폰·학습기기 사용함
+// 두 허용 값은 따로 켜고 끕니다 (#172). allowOtherScreen: 다른 탭·앱 사용함, allowDevices: 학습기기로 사용함
 export type Allowed = { allowOtherScreen: boolean; allowDevices: boolean };
 export const NOTHING_ALLOWED: Allowed = { allowOtherScreen: false, allowDevices: false };
 

@@ -347,7 +347,7 @@ export type LogRow = {
   hidden: boolean; // 다른 탭
   focused: boolean; // 창 선택
   allowOtherScreen: boolean; // 다른 탭·앱 사용함으로 판정 중
-  allowDevices: boolean; // 휴대폰·학습기기 사용함으로 판정 중
+  allowDevices: boolean; // 학습기기로 사용함으로 판정 중
   baseline: Baseline | null; // 보정값. 눈 판정 임계값을 나중에 계산하려면 필요 (10-17 시험 때 없어서 못 함)
 };
 

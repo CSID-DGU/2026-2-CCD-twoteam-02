@@ -37,7 +37,7 @@ const LABEL: Record<FocusStatus, { color: string; text: string }> = {
 type Props = {
   face: RefObject<FocusInput>
   pose: RefObject<PoseState> // 몸 인식 (얼굴을 놓쳐도 자리에 있는지)
-  phone: RefObject<PhoneState> // 휴대폰 감지 (휴대폰·학습기기 사용함이 아닐 때만 판정에 씀)
+  phone: RefObject<PhoneState> // 휴대폰 감지 (학습기기로 사용함이 아닐 때만 판정에 씀)
   baseline: Baseline | null // 보정 기준 (건너뛰면 null)
   onRecalibrate: () => void
   paused: boolean // 중지 중 (#236). 바뀌면 웹캠·판정을 끄고 켜는 것은 바깥(SeatedStudy)이 합니다.

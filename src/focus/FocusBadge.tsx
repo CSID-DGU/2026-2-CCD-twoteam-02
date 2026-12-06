@@ -69,7 +69,7 @@ export default function FocusBadge({
           checked={state.allowDevices}
           onChange={(e) => state.setAllowDevices(e.target.checked)}
         />{" "}
-        휴대폰·학습기기 사용함 (휴대폰·패드가 보여도 공부로 인정)
+        학습기기로 사용함 (휴대폰·패드가 보여도 공부로 인정)
       </label>
     </>
   );
