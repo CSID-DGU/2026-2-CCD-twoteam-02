@@ -11,7 +11,8 @@ import type { PresenceStatus } from '../space/status'
 // 폰 → PC
 export type PhoneMessage = { phase: PhonePhase }
 // PC → 폰: 폰 화면에 크게 보여 줄 것. ended 면 PC 가 묶기를 끝냄(일어남 등)
-export type PcMessage = { subject: string | null; status: PresenceStatus | null; ended?: boolean }
+// halt: 공부를 멈춘 이유 (paused: 사용자가 누른 중지, break: 강의실 쉬는 시간). 멈춘 동안 status 는 idle 이라 둘을 구분하려고 따로 보냅니다.
+export type PcMessage = { subject: string | null; status: PresenceStatus | null; halt?: 'paused' | 'break' | null; ended?: boolean }
 
 type Side = 'pc' | 'phone'
 type Incoming<S extends Side> = S extends 'pc' ? PhoneMessage : PcMessage

@@ -68,9 +68,10 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
   const [binding, setBinding] = useState(false) // 공부 시작 전 QR 창 (폰이 놓일 때까지)
   const phoneInfo = useRef<PcMessage>({ subject: null, status: null }) // 폰 화면에 보여 줄 과목·상태
   const boundPhone = usePhoneBinding(phoneCode, phoneInfo)
+  const onBreak = breakTime !== null
   useEffect(() => {
-    phoneInfo.current = { ...phoneInfo.current, subject: choice?.subject.name ?? null }
-  }, [choice])
+    phoneInfo.current = { ...phoneInfo.current, subject: choice?.subject.name ?? null, halt: paused ? 'paused' : onBreak ? 'break' : null }
+  }, [choice, paused, onBreak])
   // 내 상태를 다른 참여자에게 알리면서 폰 화면에도 보냅니다.
   const reportStatus = useCallback(
     (status: PresenceStatus) => {
