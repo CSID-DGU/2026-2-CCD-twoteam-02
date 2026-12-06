@@ -10,7 +10,10 @@
 // 센서 값 원본은 이 폰 밖으로 보내지 않습니다. 주소에 ?debug=1 을 붙이면 수치를 보고, ?sense=TILT_DEG=15 처럼 기준값을 바꿔 시험합니다.
 //
 // 놓여 있는 동안은 화면을 거의 검게 바꿉니다. 화면은 켜 둬야 센서가 오지만, 검은 화면은 배터리를 덜 쓰고 눈에도 덜 띕니다.
+// 검은 화면에도 PC 의 지금 상태(공부 중·자리 이탈 등)를 표시등 색으로 흐리게 보여 줍니다.
+// PC 에서 공부를 멈추면(중지·쉬는 시간) 검은 화면을 풀고 "중지 중"을 크게 보여 줍니다. 그동안은 폰을 써도 공부 시간에 영향이 없습니다.
 // PC 가 묶기를 끝내면(일어남·묶기 끔·새 QR) 센서와 화면 켜 두기를 멈추고 [시작하기] 전으로 돌아갑니다.
+// PC 창을 닫거나 새로 고쳐 "끝냄"이 못 오면, PC 신호가 PC_GONE_MS 동안 없을 때 같은 방식으로 멈춥니다.
 // 그 뒤에도 방에는 남아 "준비" 상태를 보내므로, PC 가 같은 코드로 다시 묶으면 PC 화면이 [시작하기]를 누르라고 안내합니다.
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
@@ -106,6 +109,7 @@ export function PhonePage() {
     // 화면 갱신: ref 에 있는 값을 화면 상태로 옮깁니다.
     const tick = window.setInterval(() => {
       const now = Date.now()
+      if (startedRef.current && pc.current.at > 0 && now - pc.current.at >= LINK.PC_GONE_MS) stopSensing()
       setSnap({ phase: phaseNow(), motion: motion.current, sensor: sensor.current, pc: pc.current.message, pcLost: pc.current.at > 0 && now - pc.current.at >= LINK.LOST_MS, now })
     }, TICK_MS)
     return () => {
@@ -222,11 +226,14 @@ export function PhonePage() {
 
   const { phase, motion: m, pc: pcInfo, pcLost } = snap
   const settleLeft = started && m.stillSince !== null && phase !== 'placed' ? Math.max(0, sense.SETTLE_MS - (snap.now - m.stillSince)) : null
-  const ended = !started && pcInfo?.ended === true
-  const big = ended ? ENDED : BIG[phase]
-  const pcLight = pcInfo?.status ? lightOf(pcInfo.status) : null
-  // 놓여 있으면 화면을 거의 검게 (폰을 들거나 화면을 만지면 "들림"이 되어 다시 밝아짐)
-  const dim = started && phase === 'placed'
+  const ended = !started && (pcInfo?.ended === true || pcLost) // PC 가 끝냈거나 사라져 감지를 멈춤
+  const live = pcInfo !== null && !pcInfo.ended && !pcLost // PC 가 지금 보내고 있는 상태
+  const halt = live ? (pcInfo.halt ?? null) : null // PC 에서 공부를 멈춤 (중지·쉬는 시간)
+  const big = ended ? ENDED : halt ? HALT[halt] : BIG[phase]
+  const pcLight = pcInfo?.status ? lightOf(pcInfo.status) : null // 공부 전·멈춤(idle)은 색 없음
+  const pcText = live && pcInfo.status ? PC_STATUS[pcInfo.status] : undefined
+  // 놓여 있으면 화면을 거의 검게 (폰을 들거나 화면을 만지면 "들림"이 되어 다시 밝아짐). 공부를 멈췄으면 밝게 둠
+  const dim = started && phase === 'placed' && !halt
 
   const debugBox = debug && (
     <pre style={styles.debug}>
@@ -243,11 +250,11 @@ export function PhonePage() {
   if (dim) {
     return (
       <div style={styles.dimRoot}>
-        <div style={styles.dimMain}>
-          <span style={{ color: pcLight ? LIGHT_COLOR[pcLight] : '#15803d' }}>●</span> 놓여 있어요
-          {pcInfo?.subject && !pcInfo.ended ? ` · ${pcInfo.subject}` : ''}
+        <div style={{ ...styles.dimMain, ...(pcText && pcLight ? { color: LIGHT_COLOR[pcLight] } : null) }}>
+          {pcLost ? 'PC 와 연결이 끊겼어요' : pcText ? `● ${pcText}` : '놓여 있어요'}
+          {live && pcInfo.subject ? ` · ${pcInfo.subject}` : ''}
         </div>
-        <div style={styles.dimSub}>폰을 들거나 화면을 만지면 다시 밝아져요</div>
+        <div style={styles.dimSub}>{pcText ? '폰 놓여 있음 · ' : ''}들거나 만지면 다시 밝아져요</div>
         {wake === 'unsupported' && <div style={styles.dimSub}>이 브라우저는 화면 켜 두기를 못 해요. 설정에서 자동 잠금을 꺼 주세요.</div>}
         {debugBox}
       </div>
@@ -267,7 +274,7 @@ export function PhonePage() {
 
       <div style={{ ...styles.circle, background: big.color }}>
         <div style={styles.bigText}>{big.text}</div>
-        {settleLeft !== null && <div style={styles.subText}>{Math.ceil(settleLeft / 1000)}초만 그대로…</div>}
+        {settleLeft !== null && !halt && <div style={styles.subText}>{Math.ceil(settleLeft / 1000)}초만 그대로…</div>}
       </div>
       <div style={styles.help}>{big.help}</div>
 
@@ -299,7 +306,14 @@ export function PhonePage() {
 }
 
 // PC 가 묶기를 끝내 감지를 멈췄을 때
-const ENDED = { color: '#374151', text: '멈춤', help: 'PC 에서 묶기를 끝내 감지를 멈췄어요. 다시 묶을 때 [시작하기]를 눌러 주세요.' }
+const ENDED = { color: '#374151', text: '멈춤', help: 'PC 에서 묶기를 끝냈거나 PC 와 연결이 끊겨 감지를 멈췄어요. 다시 묶을 때 [시작하기]를 눌러 주세요.' }
+
+// PC 에서 공부를 멈췄을 때 (가운데 동그라미를 이것으로 바꿈)
+const HALT_HELP = '지금은 폰을 써도 공부 시간에 영향이 없어요. 다시 시작하기 전에 내려놓아 주세요.'
+const HALT: Record<'paused' | 'break', { color: string; text: string; help: string }> = {
+  paused: { color: '#374151', text: '⏸ 공부 중지 중', help: HALT_HELP },
+  break: { color: '#374151', text: '☕ 쉬는 시간', help: HALT_HELP },
+}
 
 // 가운데 큰 동그라미
 const BIG: Record<PhonePhase, { color: string; text: string; help: string }> = {
@@ -340,7 +354,7 @@ const styles: Record<string, CSSProperties> = {
     font: '14px/1.6 system-ui, sans-serif', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6,
     userSelect: 'none', WebkitUserSelect: 'none', textAlign: 'center',
   },
-  dimMain: { fontSize: 16, color: '#71717a' },
+  dimMain: { fontSize: 16, color: '#71717a', opacity: 0.75 }, // 표시등 색도 흐리게
   dimSub: { fontSize: 12, color: '#3f3f46' },
   privacy: { color: '#6b7280', fontSize: 12, textAlign: 'center', maxWidth: 320, marginTop: 'auto' },
   debug: { alignSelf: 'stretch', textAlign: 'left', margin: 0, padding: 8, borderRadius: 8, background: '#0b0c0f', color: '#a3e635', fontSize: 11, whiteSpace: 'pre-wrap' },
