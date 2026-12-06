@@ -250,7 +250,7 @@ export function PhonePage() {
   if (dim) {
     return (
       <div style={styles.dimRoot}>
-        <div style={{ ...styles.dimMain, ...(pcText && pcLight ? { color: LIGHT_COLOR[pcLight] } : null) }}>
+        <div style={{ ...styles.dimMain, ...(pcLost ? styles.dimLost : pcText && pcLight ? { color: LIGHT_COLOR[pcLight] } : null) }}>
           {pcLost ? 'PC 와 연결이 끊겼어요' : pcText ? `● ${pcText}` : '놓여 있어요'}
           {live && pcInfo.subject ? ` · ${pcInfo.subject}` : ''}
         </div>
@@ -355,6 +355,7 @@ const styles: Record<string, CSSProperties> = {
     userSelect: 'none', WebkitUserSelect: 'none', textAlign: 'center',
   },
   dimMain: { fontSize: 16, color: '#71717a', opacity: 0.75 }, // 표시등 색도 흐리게
+  dimLost: { color: '#ef4444', opacity: 1, fontWeight: 600 }, // PC 와 끊김은 어두운 화면에서도 눈에 띄게
   dimSub: { fontSize: 12, color: '#3f3f46' },
   privacy: { color: '#6b7280', fontSize: 12, textAlign: 'center', maxWidth: 320, marginTop: 'auto' },
   debug: { alignSelf: 'stretch', textAlign: 'left', margin: 0, padding: 8, borderRadius: 8, background: '#0b0c0f', color: '#a3e635', fontSize: 11, whiteSpace: 'pre-wrap' },

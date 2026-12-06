@@ -80,13 +80,24 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
     },
     [onStatus],
   )
-  // 공부 중 폰 연결이 끊기면 구석에 QR 을 다시 띄웁니다. [닫기]를 누르면 다시 연결되기 전까지는 숨깁니다.
+  // 공부 중 폰 연결이 끊기면 화면 가운데에 경고와 QR 을 띄웁니다. [닫기]를 누르면 다시 연결되기 전까지는 숨깁니다.
+  // 끊긴 동안은 휴대폰 사용으로 봅니다(아이폰은 다른 앱으로 가면 페이지가 얼어 끊김과 구분되지 않음). 그래서 모르고 공부하지 않게 알립니다.
   const [hideReconnect, setHideReconnect] = useState(false)
   const [seenView, setSeenView] = useState(boundPhone.view)
   if (boundPhone.view !== seenView) {
     setSeenView(boundPhone.view)
     if (boundPhone.view !== 'lost') setHideReconnect(false)
   }
+  const phoneLost = !!choice?.bindPhone && !binding && boundPhone.view === 'lost'
+  // 끊긴 동안은 탭 제목에도 붙여, 다른 탭을 보고 있어도 알 수 있게 합니다. 다시 이어지면 원래 제목으로.
+  useEffect(() => {
+    if (!phoneLost) return
+    const saved = document.title
+    document.title = `⚠️ 폰 연결 끊김 · ${saved}`
+    return () => {
+      document.title = saved
+    }
+  }, [phoneLost])
   // 얼굴·팔을 같은 웹캠 영상으로 한 번에 추적합니다. 휴대폰 감지는 학습기기로 사용함이 아닐 때만 켭니다.
   const [calibrating, setCalibrating] = useState(false)
   const [calibrated, setCalibrated] = useState(false) // 보정을 마쳤거나 건너뛰었는지
@@ -245,7 +256,7 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
           }}
         />
       )}
-      {choice?.bindPhone && !binding && phoneCode && boundPhone.view === 'lost' && !hideReconnect && (
+      {phoneLost && !hideReconnect && phoneCode && (
         <PhoneBindDialog code={phoneCode} view={boundPhone.view} mode="reconnect" onNewCode={() => void renewPhoneCode(userId).then(setPhoneCode)} onCancel={() => setHideReconnect(true)} />
       )}
 
