@@ -23,7 +23,7 @@ const VIEW_TEXT: Record<BoundView, string> = {
 }
 
 type Props = {
-  code: string
+  code: string | null // null: 코드를 불러오는 중 (QR 자리에 "준비 중")
   view: BoundView
   mode: 'start' | 'reconnect'
   onReady?: () => void // start: 폰이 놓임
@@ -32,8 +32,9 @@ type Props = {
 }
 
 export function PhoneBindDialog({ code, view, mode, onReady, onCancel, onNewCode }: Props) {
-  const url = phoneUrl(code)
+  const url = code ? phoneUrl(code) : null
   const qr = useMemo(() => {
+    if (!url) return null
     const q = qrcode(0, 'M')
     q.addData(url)
     q.make()
@@ -60,8 +61,8 @@ export function PhoneBindDialog({ code, view, mode, onReady, onCancel, onNewCode
     <div style={mode === 'start' ? styles.backdrop : styles.corner}>
       <div style={mode === 'start' ? styles.panel : styles.small}>
         <div style={styles.title}>{mode === 'start' ? '📱 폰 묶기' : '📱 폰 다시 연결하기'}</div>
-        <img src={qr} alt="폰으로 찍을 QR" style={styles.qr} />
-        <div style={styles.url}>{url}</div>
+        {qr ? <img src={qr} alt="폰으로 찍을 QR" style={styles.qr} /> : <div style={{ ...styles.qr, ...styles.qrWait }}>QR 준비 중…</div>}
+        {url && <div style={styles.url}>{url}</div>}
         {mode === 'start' && (
           <ol style={styles.steps}>
             {steps.map((s) => (
@@ -107,6 +108,7 @@ const styles: Record<string, CSSProperties> = {
   },
   title: { fontSize: 17, fontWeight: 600, alignSelf: 'flex-start' },
   qr: { width: 180, height: 180, imageRendering: 'pixelated', background: '#fff', borderRadius: 8 },
+  qrWait: { display: 'grid', placeItems: 'center', background: '#2a2e36', color: '#8b93a1', fontSize: 13 },
   url: { color: '#8b93a1', fontSize: 11, wordBreak: 'break-all', textAlign: 'center' },
   steps: { margin: 0, paddingLeft: 20, alignSelf: 'stretch' },
   now: { fontWeight: 600, textAlign: 'center' },

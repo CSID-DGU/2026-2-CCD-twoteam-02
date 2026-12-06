@@ -29,7 +29,7 @@ import { CameraConsent, CameraLater, CameraTrouble } from '../tracking/CameraGat
 import { usePowerSave } from './powerSaveSetting'
 import { usePhoneBinding } from '../phone/usePhoneBinding'
 import { PhoneBindDialog } from '../phone/PhoneBindDialog'
-import { rememberedPhoneCode, renewPhoneCode } from '../phone/phoneCode'
+import { loadPhoneCode, renewPhoneCode } from '../phone/phoneCode'
 import type { PcMessage } from '../phone/phoneLink'
 
 // 다른 참여자에게 보낼 내 트래킹 결과. 지점 화면이 읽어 고개·눈·팔을 보냅니다.
@@ -62,8 +62,8 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
   const [paused, setPaused] = useState(false)
   // 공부 세션이 도는 동안 "공부 중"으로 표시합니다. 귓속말 방해금지가 자동으로 켜지고, 친구에게도 공부 중으로 보입니다. (#49)
   useStudyingFlag(choice !== null)
-  // 폰 묶기 (#658): 묶기를 고르면 연결 코드로 QR 을 띄워 폰을 잇습니다. 코드는 이 브라우저가 계정마다 기억해(phoneCode.ts)
-  // 다음에도 같은 폰 주소를 씁니다. 묶기를 안 고르거나 일어나면 연결만 끊습니다.
+  // 폰 묶기 (#658): 묶기를 고르면 연결 코드로 QR 을 띄워 폰을 잇습니다. 코드는 계정마다 하나라(DB, phoneCode.ts)
+  // 어느 컴퓨터에서든 같은 폰 주소를 씁니다. 묶기를 안 고르거나 일어나면 연결만 끊습니다.
   const [phoneCode, setPhoneCode] = useState<string | null>(null)
   const [binding, setBinding] = useState(false) // 공부 시작 전 QR 창 (폰이 놓일 때까지)
   const phoneInfo = useRef<PcMessage>({ subject: null, status: null }) // 폰 화면에 보여 줄 과목·상태
@@ -215,7 +215,8 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
             setDialogOpen(false)
             if (next.bindPhone) {
               // 이미 묶어 둔 폰이 놓여 있으면(과목만 바꿈) 바로 이어 가고, 아니면 QR 창을 띄웁니다.
-              setPhoneCode((code) => code ?? rememberedPhoneCode(userId))
+              // 코드는 계정마다 하나(DB). 자리에 앉아 처음 묶을 때만 불러오고, 불러오는 동안은 QR 자리에 "준비 중"이 보입니다.
+              if (!phoneCode) void loadPhoneCode(userId).then(setPhoneCode)
               if (boundPhone.view !== 'placed') {
                 setBinding(true)
                 return
@@ -229,13 +230,13 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
         />
       )}
 
-      {binding && phoneCode && (
+      {binding && (
         <PhoneBindDialog
           code={phoneCode}
           view={boundPhone.view}
           mode="start"
           onReady={phoneReady}
-          onNewCode={() => setPhoneCode(renewPhoneCode(userId))}
+          onNewCode={() => void renewPhoneCode(userId).then(setPhoneCode)}
           onCancel={() => {
             setBinding(false)
             setChoice(null)
@@ -244,7 +245,7 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
         />
       )}
       {choice?.bindPhone && !binding && phoneCode && boundPhone.view === 'lost' && !hideReconnect && (
-        <PhoneBindDialog code={phoneCode} view={boundPhone.view} mode="reconnect" onNewCode={() => setPhoneCode(renewPhoneCode(userId))} onCancel={() => setHideReconnect(true)} />
+        <PhoneBindDialog code={phoneCode} view={boundPhone.view} mode="reconnect" onNewCode={() => void renewPhoneCode(userId).then(setPhoneCode)} onCancel={() => setHideReconnect(true)} />
       )}
 
       {calibrating && (
