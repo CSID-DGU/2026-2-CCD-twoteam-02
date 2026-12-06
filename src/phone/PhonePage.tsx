@@ -292,10 +292,7 @@ export function PhonePage() {
 
   return (
     <div style={styles.root}>
-      <div style={styles.top}>
-        <span style={styles.brand}>두뜀 · 폰 묶기</span>
-        <span style={{ color: TOP[topOf(code, link, pcInfo)].color }}>{TOP[topOf(code, link, pcInfo)].text}</span>
-      </div>
+      <div style={{ ...styles.top, color: TOP[topOf(code, link, pcInfo)].color }}>{TOP[topOf(code, link, pcInfo)].text}</div>
 
       {!isCode(code) && <div style={styles.note}>PC 공부 시작 화면에서 "폰 묶기"를 고르고 QR 을 찍어 열어 주세요.</div>}
 
@@ -379,8 +376,7 @@ const styles: Record<string, CSSProperties> = {
     font: '15px/1.5 system-ui, sans-serif', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14,
     userSelect: 'none', WebkitUserSelect: 'none',
   },
-  top: { alignSelf: 'stretch', display: 'flex', justifyContent: 'space-between', fontSize: 13 },
-  brand: { fontWeight: 600, color: '#cbd5e1' },
+  top: { fontSize: 13 }, // PC 연결 상태
   circle: {
     width: 'min(70vw, 280px)', aspectRatio: '1', borderRadius: '50%', display: 'flex', flexDirection: 'column',
     alignItems: 'center', justifyContent: 'center', marginTop: 12, transition: 'background .3s',
