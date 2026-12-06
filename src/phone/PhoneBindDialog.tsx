@@ -3,6 +3,7 @@
 // start: 공부 시작 전 (가운데 창). 폰이 놓이면 onReady 로 알리고, [취소]면 공부 시작 창으로 돌아갑니다.
 // reconnect: 공부 중 연결이 끊겼을 때 (구석의 작은 창). 폰이 다시 놓이면 저절로 닫힙니다.
 // QR 그림은 qrcode-generator 로 이 컴퓨터 안에서 만듭니다(코드를 외부 QR 사이트로 보내지 않음).
+// 코드는 다음에도 그대로 쓰므로(phoneCode.ts), 폰에서 이 주소를 열어 두면 찍지 않아도 이어집니다. [새 QR 만들기]로 바꿀 수 있습니다.
 import { useEffect, useMemo, useRef } from 'react'
 import type { CSSProperties } from 'react'
 import qrcode from 'qrcode-generator'
@@ -27,9 +28,10 @@ type Props = {
   mode: 'start' | 'reconnect'
   onReady?: () => void // start: 폰이 놓임
   onCancel: () => void // start: 취소(공부 시작 창으로), reconnect: 닫기
+  onNewCode: () => void // 새 코드로 바꿈 (폰을 바꾸거나 다시 묶을 때)
 }
 
-export function PhoneBindDialog({ code, view, mode, onReady, onCancel }: Props) {
+export function PhoneBindDialog({ code, view, mode, onReady, onCancel, onNewCode }: Props) {
   const url = phoneUrl(code)
   const qr = useMemo(() => {
     const q = qrcode(0, 'M')
@@ -49,7 +51,7 @@ export function PhoneBindDialog({ code, view, mode, onReady, onCancel }: Props) 
 
   const connected = view !== 'none' && view !== 'lost'
   const steps = [
-    { done: connected, text: '폰 카메라로 QR 찍기' },
+    { done: connected, text: '폰 카메라로 QR 찍기 (전에 연 폰 화면이 있으면 그 화면을 열기)' },
     { done: connected && view !== 'waiting' && view !== 'nosensor', text: '폰에서 [시작하기] 누르기' },
     { done: view === 'placed', text: '폰을 평평한 곳에 놓아 두기' },
   ]
@@ -73,10 +75,14 @@ export function PhoneBindDialog({ code, view, mode, onReady, onCancel }: Props) 
         <div style={{ ...styles.now, color: view === 'nosensor' || view === 'lost' ? '#f87171' : '#facc15' }}>{VIEW_TEXT[view]}</div>
         {mode === 'start' && (
           <div style={styles.hint}>
-            폰 화면은 켜 둔 채로 두세요. 충전기에 꽂아 두면 좋아요. 폰을 들거나 다른 앱으로 가면 5초 뒤부터 휴대폰 사용으로 봐요.
+            폰 화면은 켜 둔 채로 두세요. 충전기에 꽂아 두면 좋아요. 폰을 들면 5초 뒤부터, 다른 앱으로 가면 바로 휴대폰 사용으로 봐요.
+            폰에서 이 주소를 홈 화면에 추가해 두면 다음부터는 QR 을 찍지 않아도 돼요.
           </div>
         )}
         <div style={styles.actions}>
+          <button type="button" style={styles.link} onClick={onNewCode}>
+            새 QR 만들기
+          </button>
           <button type="button" style={styles.secondary} onClick={onCancel}>
             {mode === 'start' ? '취소' : '닫기'}
           </button>
@@ -105,7 +111,8 @@ const styles: Record<string, CSSProperties> = {
   steps: { margin: 0, paddingLeft: 20, alignSelf: 'stretch' },
   now: { fontWeight: 600, textAlign: 'center' },
   hint: { color: '#aab0bb', fontSize: 12 },
-  actions: { display: 'flex', justifyContent: 'flex-end', alignSelf: 'stretch' },
+  actions: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', alignSelf: 'stretch' },
+  link: { padding: 0, border: 'none', background: 'none', color: '#aab0bb', textDecoration: 'underline', cursor: 'pointer', font: 'inherit', fontSize: 12 },
   secondary: {
     padding: '6px 12px', borderRadius: 6, border: '1px solid #4b5563', background: 'transparent',
     color: '#fff', cursor: 'pointer', font: 'inherit',

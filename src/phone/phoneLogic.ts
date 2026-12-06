@@ -150,8 +150,11 @@ export type PhonePhase = 'waiting' | 'nosensor' | MotionPhase | 'hidden'
 
 export const LINK = {
   HEARTBEAT_MS: 1000, // 폰·PC 가 서로 상태를 다시 보내는 간격 (연결 신호)
-  LOST_MS: 10_000, // 이만큼 신호가 없으면 연결이 끊긴 것으로 봄
-  GRACE_MS: 5000, // 들거나 벗어난 뒤 이만큼은 봐줌 (알림을 잠깐 보는 정도). 그 뒤 휴대폰 판정으로 넘어감
+  // 이만큼 신호가 없으면 연결이 끊긴 것으로 봄 (1초마다 오는 신호를 4번 연속 놓침).
+  // 아이폰은 다른 앱으로 가는 순간 페이지를 얼려 "벗어남"을 못 보낼 때가 있어, 그때는 이 시간으로 알아챕니다.
+  LOST_MS: 5000,
+  GRACE_MS: 5000, // 폰을 든 뒤 이만큼은 봐줌 (알림을 잠깐 보는 정도). 그 뒤 휴대폰 판정으로 넘어감
+  // 다른 앱·탭으로 간 것(hidden)은 봐주지 않고 바로 휴대폰 판정으로 넘어감. 흘끗 보는 것보다 확실한 딴짓이라서
 }
 
 // 일회용 연결 코드: QR 에 넣는 무작위 값. 아는 사람만 같은 방에 들어옵니다.
@@ -160,7 +163,7 @@ export function makeCode(random: (bytes: Uint8Array<ArrayBuffer>) => void): stri
   random(bytes)
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
-export const isCode = (code: string | undefined): code is string => !!code && /^[0-9a-f]{32}$/.test(code)
+export const isCode = (code: string | null | undefined): code is string => !!code && /^[0-9a-f]{32}$/.test(code)
 export const phoneRoom = (code: string) => `phone:${code}`
 
 // ── PC: 폰 상태로 휴대폰 사용 판정 ─────────────────────────────
@@ -186,9 +189,10 @@ export function boundView(s: BoundState, now: number): BoundView {
 }
 
 // 휴대폰을 쓰는 중으로 볼지 (focusLogic 의 phone 자리에 넣는 값).
-// 놓임이 아니게 된 지 GRACE_MS 가 지났거나, 신호가 LOST_MS 동안 없으면 true.
+// 다른 앱·탭으로 갔거나, 놓임이 아니게 된 지 GRACE_MS 가 지났거나, 신호가 LOST_MS 동안 없으면 true.
 export function boundFound(s: BoundState, now: number): boolean {
   if (s.lastSeen === null) return true // 한 번도 연결되지 않음
   if (now - s.lastSeen >= LINK.LOST_MS) return true
+  if (s.phase === 'hidden') return true
   return s.awaySince !== null && now - s.awaySince >= LINK.GRACE_MS
 }

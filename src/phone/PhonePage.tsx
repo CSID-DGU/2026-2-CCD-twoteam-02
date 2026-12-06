@@ -238,7 +238,9 @@ export function PhonePage() {
       {started && wake === 'unsupported' && <div style={styles.problem}>이 브라우저는 화면 켜 두기를 못 해요. 설정에서 자동 잠금을 꺼 주세요.</div>}
       {started && wake === 'off' && phase !== 'hidden' && <div style={styles.note}>화면이 꺼지지 않게 켜 두는 중…</div>}
 
-      <div style={styles.privacy}>움직임 센서 값은 이 폰 밖으로 보내지 않아요. PC 에는 놓임·들림만 알려요. 충전기에 꽂아 두면 좋아요.</div>
+      <div style={styles.privacy}>
+        이 페이지를 홈 화면에 추가해 두면 다음부터 QR 없이 열 수 있어요. 움직임 센서 값은 이 폰 밖으로 보내지 않아요. PC 에는 놓임·들림만 알려요. 충전기에 꽂아 두면 좋아요.
+      </div>
 
       {debug && (
         <pre style={styles.debug}>
@@ -262,7 +264,7 @@ const BIG: Record<PhonePhase, { color: string; text: string; help: string }> = {
   settling: { color: '#a16207', text: '놓아 두세요', help: '화면이 위나 아래로 가게 평평한 곳에 놓고 2초 동안 그대로 두세요.' },
   placed: { color: '#15803d', text: '놓여 있어요', help: '이대로 두고 공부하세요. 폰을 들거나 다른 앱으로 가면 PC 에 알려요.' },
   lifted: { color: '#b91c1c', text: '폰을 들었어요', help: '다시 평평한 곳에 놓아 두세요. 5초 넘게 들고 있으면 휴대폰 사용으로 봐요.' },
-  hidden: { color: '#b91c1c', text: '페이지를 벗어남', help: '이 페이지로 돌아와 다시 놓아 두세요.' },
+  hidden: { color: '#b91c1c', text: '페이지를 벗어남', help: '다른 앱으로 가면 바로 휴대폰 사용으로 봐요. 이 페이지로 돌아와 다시 놓아 두세요.' },
 }
 
 const styles: Record<string, CSSProperties> = {
