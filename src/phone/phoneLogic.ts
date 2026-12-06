@@ -154,7 +154,7 @@ export const LINK = {
   LOST_MS: 5000,
   GRACE_MS: 5000, // 폰을 든 뒤 이만큼은 봐줌 (알림을 잠깐 보는 정도). 그 뒤 휴대폰 판정으로 넘어감
   // 다른 앱·탭으로 간 것(hidden)은 봐주지 않고 바로 휴대폰 판정으로 넘어감. 흘끗 보는 것보다 확실한 딴짓이라서
-  // 폰이 PC 신호를 이만큼 못 받으면 PC 가 사라진 것(창 닫음·새로 고침에서 "묶기 끝냄"을 못 보냄)으로 보고 감지를 멈춤.
+  // 폰이 PC 신호를 이만큼 못 받으면 PC 가 사라진 것(창 닫음·새로 고침에서 "묶기 끝냄"을 못 보냄)으로 보고 감지를 멈춤(pcLink 의 off).
   // 인터넷이 잠깐 끊겼다 이 안에 다시 이어지면 폰을 건드리지 않아도 감지를 그대로 이어 감
   PC_GONE_MS: 30000,
 }
@@ -198,3 +198,24 @@ export function boundFound(s: BoundState, now: number): boolean {
   if (s.phase === 'hidden') return true
   return s.awaySince !== null && now - s.awaySince >= LINK.GRACE_MS
 }
+
+// ── 폰 쪽: PC 를 따라가기 ─────────────────────────────────────
+// 폰은 PC 가 폰 묶기로 공부하는 동안에만 감지합니다. 폰에서 따로 시작하지 않습니다.
+//   none: 아직 PC 신호를 못 받음 (PC 가 폰 묶기를 시작하면 자동으로 이어짐)
+//   live: PC 가 묶기 중 (신호를 받는 중)
+//   lost: LOST_MS 넘게 신호가 없음. 잠깐 끊긴 것일 수 있어 감지는 계속함
+//   off: PC 가 끝냈거나(끝냄 신호) PC_GONE_MS 넘게 신호가 없음. 감지를 멈추고 다음 묶기를 기다림
+export type PcLink = 'none' | 'live' | 'lost' | 'off'
+
+// lastAt: 마지막으로 PC 신호를 받은 시각 (0 이면 아직 못 받음), ended: 마지막 신호가 끝냄인지
+export function pcLink(lastAt: number, ended: boolean, now: number): PcLink {
+  if (lastAt === 0) return 'none'
+  if (ended) return 'off'
+  const gap = now - lastAt
+  if (gap >= LINK.PC_GONE_MS) return 'off'
+  if (gap >= LINK.LOST_MS) return 'lost'
+  return 'live'
+}
+
+// PC 가 묶기 중이라 감지해야 하는지 (잠깐 끊긴 동안도 포함)
+export const pcBinding = (link: PcLink) => link === 'live' || link === 'lost'

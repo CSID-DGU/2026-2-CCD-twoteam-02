@@ -12,13 +12,17 @@
 // 놓여 있는 동안은 화면을 거의 검게 바꿉니다. 화면은 켜 둬야 센서가 오지만, 검은 화면은 배터리를 덜 쓰고 눈에도 덜 띕니다.
 // 검은 화면에도 PC 의 지금 상태(공부 중·자리 이탈 등)를 표시등 색으로 흐리게 보여 줍니다.
 // PC 에서 공부를 멈추면(중지·쉬는 시간) 검은 화면을 풀고 "중지 중"을 크게 보여 줍니다. 그동안은 폰을 써도 공부 시간에 영향이 없습니다.
-// PC 가 묶기를 끝내면(일어남·묶기 끔·새 QR) 센서와 화면 켜 두기를 멈추고 [시작하기] 전으로 돌아갑니다.
-// PC 창을 닫거나 새로 고쳐 "끝냄"이 못 오면, PC 신호가 PC_GONE_MS 동안 없을 때 같은 방식으로 멈춥니다.
-// 그 뒤에도 방에는 남아 "준비" 상태를 보내므로, PC 가 같은 코드로 다시 묶으면 PC 화면이 [시작하기]를 누르라고 안내합니다.
+//
+// 흐름: 폰은 PC 를 따라갑니다(phoneLogic 의 pcLink). 폰에서 따로 시작하지 않습니다.
+//   PC 가 폰 묶기로 공부하는 동안에만 센서와 화면 켜 두기를 켭니다.
+//   [시작하기]는 센서 허용(아이폰)을 받는 버튼이라, PC 가 묶기 중인데 아직 허용을 안 받았을 때만 보입니다.
+//   한 번 허용하면 이 페이지를 열어 둔 동안은 다시 누르지 않아도, PC 가 묶기를 시작할 때마다 자동으로 감지합니다.
+//   PC 가 끝내면(일어남·묶기 끔·새 QR, 창 닫기·새로 고침) 감지를 멈추고 다음 묶기를 기다립니다.
+//   창을 닫아 "끝냄"이 못 와도 PC 신호가 PC_GONE_MS 동안 없으면 같은 방식으로 멈춥니다.
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { LINK, initialMotion, isCode, liftBy, senseFrom, stepMotion } from './phoneLogic'
-import type { MotionState, PhonePhase } from './phoneLogic'
+import { LINK, initialMotion, isCode, liftBy, pcBinding, pcLink, senseFrom, stepMotion } from './phoneLogic'
+import type { MotionState, PcLink, PhonePhase } from './phoneLogic'
 import { openPhoneLink } from './phoneLink'
 import type { PcMessage } from './phoneLink'
 import { HomeScreenHint } from './HomeScreenHint'
@@ -43,8 +47,11 @@ const PC_STATUS: Partial<Record<PresenceStatus, string>> = {
 // 아이폰 사파리에만 있는 센서 허용 요청
 type MotionPermission = { requestPermission?: () => Promise<'granted' | 'denied'> }
 
+// 화면 켜 두기를 쓸 수 있는 브라우저인지
+const WAKE_OK = typeof navigator !== 'undefined' && 'wakeLock' in navigator
+
 // 화면에 그릴 것 (센서는 1초에 수십 번 오므로 ref 에 두고, TICK_MS 마다 이 값으로 옮겨 그림)
-type Snapshot = { phase: PhonePhase; motion: MotionState; sensor: string; pc: PcMessage | null; pcLost: boolean; now: number }
+type Snapshot = { phase: PhonePhase; motion: MotionState; sensor: string; pc: PcMessage | null; link: PcLink; wake: boolean; now: number }
 
 export function PhonePage() {
   const code = window.location.pathname.split('/')[2]
@@ -52,23 +59,23 @@ export function PhonePage() {
   const debug = params.get('debug') === '1'
   const [sense] = useState(() => senseFrom(params.get('sense')))
 
-  const [started, setStarted] = useState(false)
+  const [permitted, setPermitted] = useState(false) // [시작하기]로 센서 허용을 받음 (이 페이지를 연 동안 유지)
   const [problem, setProblem] = useState('') // 센서 허용 거절 등
-  const [wake, setWake] = useState<'off' | 'on' | 'unsupported'>('off')
   const motion = useRef<MotionState>(initialMotion)
   const sensor = useRef<'unknown' | 'ok' | 'none'>('unknown')
-  const startedRef = useRef(false)
+  const sensingRef = useRef(false) // 지금 감지 중 (아래 sensing 을 ref 로도 들고 있음. 센서 콜백에서 읽음)
   const pc = useRef<{ message: PcMessage | null; at: number }>({ message: null, at: 0 })
   const sendRef = useRef<(phase: PhonePhase) => void>(() => {})
   const lastSent = useRef<PhonePhase | null>(null)
-  const wakeLock = useRef<WakeLockSentinel | null>(null)
+  const wakeLock = useRef<WakeLockSentinel | null>(null) // 잡은 화면 켜 두기 (없으면 null)
+  const wakePending = useRef(false) // 화면 켜 두기를 요청하는 중 (두 번 잡지 않게)
   const home = useHomeScreen() // 화면이 어두워져도 설치 창·앱 정보를 붙잡아 두도록 여기서 부름
-  const [snap, setSnap] = useState<Snapshot>({ phase: 'waiting', motion: initialMotion, sensor: 'unknown', pc: null, pcLost: false, now: 0 })
+  const [snap, setSnap] = useState<Snapshot>({ phase: 'waiting', motion: initialMotion, sensor: 'unknown', pc: null, link: 'none', wake: false, now: 0 })
 
   // 지금 PC 로 보낼 상태
   const phaseNow = (): PhonePhase => {
     if (document.hidden) return 'hidden'
-    if (!startedRef.current) return 'waiting'
+    if (!sensingRef.current) return 'waiting'
     if (sensor.current === 'none') return 'nosensor'
     return motion.current.phase
   }
@@ -76,17 +83,6 @@ export function PhonePage() {
   const sendIfChanged = () => {
     const phase = phaseNow()
     if (phase !== lastSent.current) sendRef.current(phase)
-  }
-
-  // 감지를 멈추고 [시작하기] 전으로 (PC 가 묶기를 끝냈을 때). ref 와 setState 만 써서 언제 불러도 같습니다.
-  const stopSensing = () => {
-    startedRef.current = false
-    motion.current = initialMotion
-    sensor.current = 'unknown'
-    void wakeLock.current?.release()
-    wakeLock.current = null
-    setStarted(false)
-    sendIfChanged()
   }
 
   // PC 와 같은 방에 들어갑니다.
@@ -97,7 +93,6 @@ export function PhonePage() {
       'phone',
       (message) => {
         pc.current = { message, at: Date.now() }
-        if (message.ended && startedRef.current) stopSensing()
       },
       () => sendRef.current(phaseNow()),
     )
@@ -106,11 +101,11 @@ export function PhonePage() {
       link.send({ phase })
     }
     const beat = window.setInterval(() => sendRef.current(phaseNow()), LINK.HEARTBEAT_MS)
-    // 화면 갱신: ref 에 있는 값을 화면 상태로 옮깁니다.
+    // 화면 갱신: ref 에 있는 값을 화면 상태로 옮깁니다. PC 가 묶기 중인지(link)도 여기서 정해, 감지를 켜고 끕니다.
     const tick = window.setInterval(() => {
       const now = Date.now()
-      if (startedRef.current && pc.current.at > 0 && now - pc.current.at >= LINK.PC_GONE_MS) stopSensing()
-      setSnap({ phase: phaseNow(), motion: motion.current, sensor: sensor.current, pc: pc.current.message, pcLost: pc.current.at > 0 && now - pc.current.at >= LINK.LOST_MS, now })
+      const link = pcLink(pc.current.at, pc.current.message?.ended === true, now)
+      setSnap({ phase: phaseNow(), motion: motion.current, sensor: sensor.current, pc: pc.current.message, link, wake: wakeLock.current !== null, now })
     }, TICK_MS)
     return () => {
       window.clearInterval(beat)
@@ -118,37 +113,51 @@ export function PhonePage() {
       sendRef.current = () => {}
       link.close()
     }
-    // phaseNow·stopSensing 은 ref 와 setState 만 써서 매번 같은 결과를 내므로 다시 연결하지 않습니다.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // phaseNow 는 ref 만 읽어 매번 같은 결과를 내므로 다시 연결하지 않습니다.
   }, [code])
 
   // 코드 없이 열었을 때도(센서 시험) 화면은 갱신합니다.
   useEffect(() => {
     if (isCode(code)) return
-    const tick = window.setInterval(() => setSnap({ phase: phaseNow(), motion: motion.current, sensor: sensor.current, pc: null, pcLost: false, now: Date.now() }), TICK_MS)
+    const tick = window.setInterval(() => setSnap({ phase: phaseNow(), motion: motion.current, sensor: sensor.current, pc: null, link: 'none', wake: wakeLock.current !== null, now: Date.now() }), TICK_MS)
     return () => window.clearInterval(tick)
   }, [code])
 
-  // 화면 켜 두기. 페이지로 돌아올 때마다 다시 잡습니다(벗어나면 브라우저가 풀어 버림).
+  // 화면 켜 두기. 감지를 시작할 때와 페이지로 돌아올 때마다 다시 잡습니다(벗어나면 브라우저가 풀어 버림).
+  // 버튼을 누르지 않고 자동으로 시작할 때 브라우저가 거절하면, 화면을 처음 만질 때 다시 잡습니다(아래 onTouch).
   const keepAwake = async () => {
-    if (!('wakeLock' in navigator)) {
-      setWake('unsupported')
-      return
-    }
+    if (!WAKE_OK || wakeLock.current || wakePending.current) return
+    wakePending.current = true
     try {
-      wakeLock.current = await navigator.wakeLock.request('screen')
-      setWake('on')
-      wakeLock.current.addEventListener('release', () => setWake('off'))
+      const lock = await navigator.wakeLock.request('screen')
+      if (!sensingRef.current) {
+        void lock.release() // 기다리는 사이 감지가 꺼짐 (PC 가 끝냄)
+        return
+      }
+      wakeLock.current = lock
+      lock.addEventListener('release', () => {
+        if (wakeLock.current === lock) wakeLock.current = null
+      })
     } catch {
-      setWake('off')
+      // 거절되면 화면을 처음 만질 때 다시 잡습니다.
+    } finally {
+      wakePending.current = false
     }
   }
 
-  // 센서·페이지 벗어남·화면 만짐·화면 방향을 받습니다. [시작하기]를 누른 뒤부터.
+  // 감지할지: 센서 허용을 받았고 PC 가 폰 묶기 중일 때. 코드 없이 연 센서 시험(?debug=1)은 허용만 받으면 감지합니다.
+  const sensing = permitted && (isCode(code) ? pcBinding(snap.link) : debug)
+
+  // 센서·페이지 벗어남·화면 만짐·화면 방향을 받고, 화면 켜 두기를 잡습니다. 감지가 꺼지면 모두 풀고 처음 상태로.
   useEffect(() => {
-    if (!started) return
+    if (!sensing) return
+    sensingRef.current = true
+    motion.current = initialMotion
+    sensor.current = 'unknown'
+    void keepAwake()
+    sendIfChanged()
     const onMotion = (e: DeviceMotionEvent) => {
-      if (!startedRef.current) return // 멈춘 뒤 듣기를 풀기 전에 들어온 값은 버림
+      if (!sensingRef.current) return // 멈춘 뒤 듣기를 풀기 전에 들어온 값은 버림
       const g = e.accelerationIncludingGravity
       if (!g || g.x === null || g.y === null || g.z === null) return
       sensor.current = 'ok'
@@ -167,7 +176,7 @@ export function PhonePage() {
       sendIfChanged()
     }
     const lift = (reason: 'touch' | 'screen' | 'hidden') => {
-      if (!startedRef.current) return
+      if (!sensingRef.current) return
       motion.current = liftBy(motion.current, reason)
       sendIfChanged()
     }
@@ -178,7 +187,10 @@ export function PhonePage() {
         sendIfChanged()
       }
     }
-    const onTouch = () => lift('touch')
+    const onTouch = () => {
+      lift('touch')
+      void keepAwake() // 자동 시작 때 못 잡았으면 여기서 (만지는 것은 브라우저가 허락하는 순간)
+    }
     const onTurn = () => lift('screen')
     window.addEventListener('devicemotion', onMotion)
     document.addEventListener('visibilitychange', onVisible)
@@ -196,14 +208,28 @@ export function PhonePage() {
       window.removeEventListener('pointerdown', onTouch)
       screen.orientation?.removeEventListener('change', onTurn)
       window.clearTimeout(noSensor)
+      sensingRef.current = false
+      motion.current = initialMotion
+      sensor.current = 'unknown'
+      void wakeLock.current?.release()
+      wakeLock.current = null
+      sendIfChanged() // 준비(waiting)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [started, sense])
+  }, [sensing, sense])
+
+  // 감지가 꺼져 있으면 화면 켜 두기도 풉니다 ([시작하기]를 누른 순간 PC 가 끝내 위 효과가 돌지 않은 경우까지).
+  useEffect(() => {
+    if (sensing) return
+    sensingRef.current = false
+    void wakeLock.current?.release()
+    wakeLock.current = null
+  }, [sensing])
 
   // 나갈 때 화면 켜 두기를 풉니다.
   useEffect(() => () => void wakeLock.current?.release(), [])
 
-  // [시작하기]: 아이폰은 이 버튼을 누른 순간에만 센서 허용을 물을 수 있습니다.
+  // [시작하기]: 아이폰은 이 버튼을 누른 순간에만 센서 허용을 물을 수 있습니다. 허용을 받으면 감지는 위 sensing 이 켭니다.
   async function start() {
     setProblem('')
     const ask = (window.DeviceMotionEvent as unknown as MotionPermission | undefined)?.requestPermission
@@ -218,27 +244,30 @@ export function PhonePage() {
         return
       }
     }
-    void keepAwake()
-    startedRef.current = true
-    setStarted(true)
-    sendIfChanged()
+    sensingRef.current = true // 버튼은 PC 가 묶기 중일 때만 보이므로 곧 감지가 켜짐 (화면 켜 두기를 바로 받으려고 미리 켬)
+    void keepAwake() // 버튼을 누른 순간이라 아이폰도 화면 켜 두기를 허락함
+    setPermitted(true)
   }
 
-  const { phase, motion: m, pc: pcInfo, pcLost } = snap
-  const settleLeft = started && m.stillSince !== null && phase !== 'placed' ? Math.max(0, sense.SETTLE_MS - (snap.now - m.stillSince)) : null
-  const ended = !started && (pcInfo?.ended === true || pcLost) // PC 가 끝냈거나 사라져 감지를 멈춤
-  const live = pcInfo !== null && !pcInfo.ended && !pcLost // PC 가 지금 보내고 있는 상태
+  const { phase, motion: m, pc: pcInfo, link } = snap
+  const pcLost = link === 'lost'
+  const live = link === 'live' && pcInfo !== null // PC 가 지금 보내고 있는 상태
+  const binding = isCode(code) && pcBinding(link) // PC 가 폰 묶기 중
+  const settleLeft = sensing && m.stillSince !== null && phase !== 'placed' ? Math.max(0, sense.SETTLE_MS - (snap.now - m.stillSince)) : null
   const halt = live ? (pcInfo.halt ?? null) : null // PC 에서 공부를 멈춤 (중지·쉬는 시간)
-  const big = ended ? ENDED : halt ? HALT[halt] : BIG[phase]
+  // PC 를 기다리는 중: 아직 연결 전(none) 또는 PC 가 끝냄·사라짐(off)
+  const waitFor = !isCode(code) ? null : link === 'none' ? WAIT.none : link === 'off' ? (pcInfo?.ended ? WAIT.ended : WAIT.gone) : null
+  const big = waitFor ?? (halt ? HALT[halt] : BIG[phase])
   const pcLight = pcInfo?.status ? lightOf(pcInfo.status) : null // 공부 전·멈춤(idle)은 색 없음
   const pcText = live && pcInfo.status ? PC_STATUS[pcInfo.status] : undefined
+  const showStart = !permitted && (binding || (!isCode(code) && debug)) // 허용 버튼: PC 가 묶기 중인데 아직 허용 전일 때만
   // 놓여 있으면 화면을 거의 검게 (폰을 들거나 화면을 만지면 "들림"이 되어 다시 밝아짐). 공부를 멈췄으면 밝게 둠
-  const dim = started && phase === 'placed' && !halt
+  const dim = sensing && phase === 'placed' && !halt
 
   const debugBox = debug && (
     <pre style={styles.debug}>
       {[
-        `phase ${phase}  sensor ${snap.sensor}  wake ${wake}`,
+        `phase ${phase}  sensor ${snap.sensor}  wake ${snap.wake ? 'on' : 'off'}  link ${link}`,
         `tilt ${m.readout.tilt.toFixed(1)}° (> ${sense.TILT_DEG})`,
         `rot ${m.readout.rot.toFixed(1)}°/s (> ${sense.TURN_DEG_S})  acc ${m.readout.acc.toFixed(2)} (> ${m.readout.pushLimit.toFixed(2)})`,
         `noise ${m.noise.toFixed(3)}  떨림 ${m.tremors}  들림 ${m.lifts}  이유 ${m.reason ?? '-'}`,
@@ -255,7 +284,7 @@ export function PhonePage() {
           {live && pcInfo.subject ? ` · ${pcInfo.subject}` : ''}
         </div>
         <div style={styles.dimSub}>{pcText ? '폰 놓여 있음 · ' : ''}들거나 만지면 다시 밝아져요</div>
-        {wake === 'unsupported' && <div style={styles.dimSub}>이 브라우저는 화면 켜 두기를 못 해요. 설정에서 자동 잠금을 꺼 주세요.</div>}
+        {!WAKE_OK && <div style={styles.dimSub}>이 브라우저는 화면 켜 두기를 못 해요. 설정에서 자동 잠금을 꺼 주세요.</div>}
         {debugBox}
       </div>
     )
@@ -263,12 +292,7 @@ export function PhonePage() {
 
   return (
     <div style={styles.root}>
-      <div style={styles.top}>
-        <span style={styles.brand}>두뜀 · 폰 묶기</span>
-        <span style={{ color: !isCode(code) ? '#f87171' : pcLost || pcInfo?.ended ? '#f87171' : pcInfo ? '#4ade80' : '#aab0bb' }}>
-          {!isCode(code) ? '연결 코드 없음' : pcInfo?.ended ? 'PC 에서 묶기를 끝냈어요' : pcLost ? 'PC 와 연결이 끊겼어요' : pcInfo ? 'PC 와 연결됨' : 'PC 를 찾는 중…'}
-        </span>
-      </div>
+      <div style={{ ...styles.top, color: TOP[topOf(code, link, pcInfo)].color }}>{TOP[topOf(code, link, pcInfo)].text}</div>
 
       {!isCode(code) && <div style={styles.note}>PC 공부 시작 화면에서 "폰 묶기"를 고르고 QR 을 찍어 열어 주세요.</div>}
 
@@ -278,7 +302,7 @@ export function PhonePage() {
       </div>
       <div style={styles.help}>{big.help}</div>
 
-      {pcInfo && !pcInfo.ended && (
+      {live && (
         <div style={styles.pc}>
           {pcInfo.subject && <div style={styles.subject}>{pcInfo.subject}</div>}
           {pcInfo.status && PC_STATUS[pcInfo.status] && (
@@ -287,14 +311,14 @@ export function PhonePage() {
         </div>
       )}
 
-      {!started && (
+      {showStart && (
         <button type="button" style={styles.start} onClick={() => void start()}>
           시작하기
         </button>
       )}
       {problem && <div style={styles.problem}>{problem}</div>}
-      {started && wake === 'unsupported' && <div style={styles.problem}>이 브라우저는 화면 켜 두기를 못 해요. 설정에서 자동 잠금을 꺼 주세요.</div>}
-      {started && wake === 'off' && phase !== 'hidden' && <div style={styles.note}>화면이 꺼지지 않게 켜 두는 중…</div>}
+      {sensing && !WAKE_OK && <div style={styles.problem}>이 브라우저는 화면 켜 두기를 못 해요. 설정에서 자동 잠금을 꺼 주세요.</div>}
+      {sensing && WAKE_OK && !snap.wake && phase !== 'hidden' && <div style={styles.note}>화면이 꺼지지 않게 켜 두는 중… 계속 보이면 화면을 한 번 눌러 주세요.</div>}
 
       {isCode(code) && <HomeScreenHint home={home} />}
 
@@ -305,8 +329,29 @@ export function PhonePage() {
   )
 }
 
-// PC 가 묶기를 끝내 감지를 멈췄을 때
-const ENDED = { color: '#374151', text: '멈춤', help: 'PC 에서 묶기를 끝냈거나 PC 와 연결이 끊겨 감지를 멈췄어요. 다시 묶을 때 [시작하기]를 눌러 주세요.' }
+// 위쪽 연결 표시
+type Top = 'nocode' | 'none' | 'live' | 'lost' | 'ended' | 'gone'
+const TOP: Record<Top, { color: string; text: string }> = {
+  nocode: { color: '#f87171', text: '연결 코드 없음' },
+  none: { color: '#aab0bb', text: 'PC 기다리는 중' },
+  live: { color: '#4ade80', text: 'PC 와 연결됨' },
+  lost: { color: '#f87171', text: 'PC 와 연결이 끊겼어요' },
+  ended: { color: '#aab0bb', text: 'PC 에서 공부를 끝냈어요' },
+  gone: { color: '#f87171', text: 'PC 와 연결이 끊겼어요' },
+}
+function topOf(code: string | undefined, link: PcLink, pc: PcMessage | null): Top {
+  if (!isCode(code)) return 'nocode'
+  if (link === 'off') return pc?.ended ? 'ended' : 'gone'
+  return link
+}
+
+// PC 를 기다리는 중 (감지 꺼짐, [시작하기] 없음). PC 가 폰 묶기를 시작하면 자동으로 이어집니다.
+const WAIT_COLOR = '#374151'
+const WAIT = {
+  none: { color: WAIT_COLOR, text: '대기', help: 'PC 에서 폰 묶기로 공부를 시작하면 자동으로 연결돼요. 이 페이지를 열어 두세요.' },
+  ended: { color: WAIT_COLOR, text: '대기', help: 'PC 에서 공부를 끝냈어요. 다음에 폰 묶기로 시작하면 자동으로 연결돼요.' },
+  gone: { color: WAIT_COLOR, text: '대기', help: 'PC 와 연결이 끊겨 감지를 멈췄어요. PC 에서 다시 폰 묶기로 시작하면 자동으로 연결돼요.' },
+}
 
 // PC 에서 공부를 멈췄을 때 (가운데 동그라미를 이것으로 바꿈)
 const HALT_HELP = '지금은 폰을 써도 공부 시간에 영향이 없어요. 다시 시작하기 전에 내려놓아 주세요.'
@@ -331,8 +376,7 @@ const styles: Record<string, CSSProperties> = {
     font: '15px/1.5 system-ui, sans-serif', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14,
     userSelect: 'none', WebkitUserSelect: 'none',
   },
-  top: { alignSelf: 'stretch', display: 'flex', justifyContent: 'space-between', fontSize: 13 },
-  brand: { fontWeight: 600, color: '#cbd5e1' },
+  top: { fontSize: 13 }, // PC 연결 상태
   circle: {
     width: 'min(70vw, 280px)', aspectRatio: '1', borderRadius: '50%', display: 'flex', flexDirection: 'column',
     alignItems: 'center', justifyContent: 'center', marginTop: 12, transition: 'background .3s',
