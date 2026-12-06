@@ -8,12 +8,18 @@
 //   Screen Wake Lock: 화면이 저절로 꺼지지 않게 합니다. 꺼지면 센서가 멈춰 집어 들어도 모르기 때문입니다.
 //   Page Visibility: 다른 앱·잠금으로 가면 알 수 있습니다.
 // 센서 값 원본은 이 폰 밖으로 보내지 않습니다. 주소에 ?debug=1 을 붙이면 수치를 보고, ?sense=TILT_DEG=15 처럼 기준값을 바꿔 시험합니다.
+//
+// 놓여 있는 동안은 화면을 거의 검게 바꿉니다. 화면은 켜 둬야 센서가 오지만, 검은 화면은 배터리를 덜 쓰고 눈에도 덜 띕니다.
+// PC 가 묶기를 끝내면(일어남·묶기 끔·새 QR) 센서와 화면 켜 두기를 멈추고 [시작하기] 전으로 돌아갑니다.
+// 그 뒤에도 방에는 남아 "준비" 상태를 보내므로, PC 가 같은 코드로 다시 묶으면 PC 화면이 [시작하기]를 누르라고 안내합니다.
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { LINK, initialMotion, isCode, liftBy, senseFrom, stepMotion } from './phoneLogic'
 import type { MotionState, PhonePhase } from './phoneLogic'
 import { openPhoneLink } from './phoneLink'
 import type { PcMessage } from './phoneLink'
+import { HomeScreenHint } from './HomeScreenHint'
+import { useHomeScreen } from './homeScreen'
 import { LIGHT_COLOR, lightOf } from '../space/status'
 import type { PresenceStatus } from '../space/status'
 
@@ -53,6 +59,7 @@ export function PhonePage() {
   const sendRef = useRef<(phase: PhonePhase) => void>(() => {})
   const lastSent = useRef<PhonePhase | null>(null)
   const wakeLock = useRef<WakeLockSentinel | null>(null)
+  const home = useHomeScreen() // 화면이 어두워져도 설치 창·앱 정보를 붙잡아 두도록 여기서 부름
   const [snap, setSnap] = useState<Snapshot>({ phase: 'waiting', motion: initialMotion, sensor: 'unknown', pc: null, pcLost: false, now: 0 })
 
   // 지금 PC 로 보낼 상태
@@ -68,6 +75,17 @@ export function PhonePage() {
     if (phase !== lastSent.current) sendRef.current(phase)
   }
 
+  // 감지를 멈추고 [시작하기] 전으로 (PC 가 묶기를 끝냈을 때). ref 와 setState 만 써서 언제 불러도 같습니다.
+  const stopSensing = () => {
+    startedRef.current = false
+    motion.current = initialMotion
+    sensor.current = 'unknown'
+    void wakeLock.current?.release()
+    wakeLock.current = null
+    setStarted(false)
+    sendIfChanged()
+  }
+
   // PC 와 같은 방에 들어갑니다.
   useEffect(() => {
     if (!isCode(code)) return
@@ -76,6 +94,7 @@ export function PhonePage() {
       'phone',
       (message) => {
         pc.current = { message, at: Date.now() }
+        if (message.ended && startedRef.current) stopSensing()
       },
       () => sendRef.current(phaseNow()),
     )
@@ -95,7 +114,8 @@ export function PhonePage() {
       sendRef.current = () => {}
       link.close()
     }
-    // phaseNow 는 ref 만 읽어 매번 같은 결과를 내므로 다시 연결하지 않습니다.
+    // phaseNow·stopSensing 은 ref 와 setState 만 써서 매번 같은 결과를 내므로 다시 연결하지 않습니다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code])
 
   // 코드 없이 열었을 때도(센서 시험) 화면은 갱신합니다.
@@ -124,6 +144,7 @@ export function PhonePage() {
   useEffect(() => {
     if (!started) return
     const onMotion = (e: DeviceMotionEvent) => {
+      if (!startedRef.current) return // 멈춘 뒤 듣기를 풀기 전에 들어온 값은 버림
       const g = e.accelerationIncludingGravity
       if (!g || g.x === null || g.y === null || g.z === null) return
       sensor.current = 'ok'
@@ -142,6 +163,7 @@ export function PhonePage() {
       sendIfChanged()
     }
     const lift = (reason: 'touch' | 'screen' | 'hidden') => {
+      if (!startedRef.current) return
       motion.current = liftBy(motion.current, reason)
       sendIfChanged()
     }
@@ -199,9 +221,38 @@ export function PhonePage() {
   }
 
   const { phase, motion: m, pc: pcInfo, pcLost } = snap
-  const settleLeft = m.stillSince !== null && phase !== 'placed' ? Math.max(0, sense.SETTLE_MS - (snap.now - m.stillSince)) : null
-  const big = BIG[phase]
+  const settleLeft = started && m.stillSince !== null && phase !== 'placed' ? Math.max(0, sense.SETTLE_MS - (snap.now - m.stillSince)) : null
+  const ended = !started && pcInfo?.ended === true
+  const big = ended ? ENDED : BIG[phase]
   const pcLight = pcInfo?.status ? lightOf(pcInfo.status) : null
+  // 놓여 있으면 화면을 거의 검게 (폰을 들거나 화면을 만지면 "들림"이 되어 다시 밝아짐)
+  const dim = started && phase === 'placed'
+
+  const debugBox = debug && (
+    <pre style={styles.debug}>
+      {[
+        `phase ${phase}  sensor ${snap.sensor}  wake ${wake}`,
+        `flat ${m.readout.flat.toFixed(1)}°  tilt ${m.readout.tilt.toFixed(1)}° (> ${sense.TILT_DEG})`,
+        `rot ${m.readout.rot.toFixed(1)}°/s (> ${sense.TURN_DEG_S})  acc ${m.readout.acc.toFixed(2)} (> ${m.readout.pushLimit.toFixed(2)})`,
+        `noise ${m.noise.toFixed(3)}  떨림 ${m.tremors}  들림 ${m.lifts}  이유 ${m.reason ?? '-'}`,
+        `sense ${Object.entries(sense).map(([k, v]) => `${k}=${v}`).join(',')}`,
+      ].join('\n')}
+    </pre>
+  )
+
+  if (dim) {
+    return (
+      <div style={styles.dimRoot}>
+        <div style={styles.dimMain}>
+          <span style={{ color: pcLight ? LIGHT_COLOR[pcLight] : '#15803d' }}>●</span> 놓여 있어요
+          {pcInfo?.subject && !pcInfo.ended ? ` · ${pcInfo.subject}` : ''}
+        </div>
+        <div style={styles.dimSub}>폰을 들거나 화면을 만지면 다시 밝아져요</div>
+        {wake === 'unsupported' && <div style={styles.dimSub}>이 브라우저는 화면 켜 두기를 못 해요. 설정에서 자동 잠금을 꺼 주세요.</div>}
+        {debugBox}
+      </div>
+    )
+  }
 
   return (
     <div style={styles.root}>
@@ -238,24 +289,17 @@ export function PhonePage() {
       {started && wake === 'unsupported' && <div style={styles.problem}>이 브라우저는 화면 켜 두기를 못 해요. 설정에서 자동 잠금을 꺼 주세요.</div>}
       {started && wake === 'off' && phase !== 'hidden' && <div style={styles.note}>화면이 꺼지지 않게 켜 두는 중…</div>}
 
-      <div style={styles.privacy}>
-        이 페이지를 홈 화면에 추가해 두면 다음부터 QR 없이 열 수 있어요. 움직임 센서 값은 이 폰 밖으로 보내지 않아요. PC 에는 놓임·들림만 알려요. 충전기에 꽂아 두면 좋아요.
-      </div>
+      {isCode(code) && <HomeScreenHint home={home} />}
 
-      {debug && (
-        <pre style={styles.debug}>
-          {[
-            `phase ${phase}  sensor ${snap.sensor}  wake ${wake}`,
-            `flat ${m.readout.flat.toFixed(1)}°  tilt ${m.readout.tilt.toFixed(1)}° (> ${sense.TILT_DEG})`,
-            `rot ${m.readout.rot.toFixed(1)}°/s (> ${sense.TURN_DEG_S})  acc ${m.readout.acc.toFixed(2)} (> ${m.readout.pushLimit.toFixed(2)})`,
-            `noise ${m.noise.toFixed(3)}  떨림 ${m.tremors}  들림 ${m.lifts}  이유 ${m.reason ?? '-'}`,
-            `sense ${Object.entries(sense).map(([k, v]) => `${k}=${v}`).join(',')}`,
-          ].join('\n')}
-        </pre>
-      )}
+      <div style={styles.privacy}>움직임 센서 값은 이 폰 밖으로 보내지 않아요. PC 에는 놓임·들림만 알려요.</div>
+
+      {debugBox}
     </div>
   )
 }
+
+// PC 가 묶기를 끝내 감지를 멈췄을 때
+const ENDED = { color: '#374151', text: '멈춤', help: 'PC 에서 묶기를 끝내 감지를 멈췄어요. 다시 묶을 때 [시작하기]를 눌러 주세요.' }
 
 // 가운데 큰 동그라미
 const BIG: Record<PhonePhase, { color: string; text: string; help: string }> = {
@@ -290,6 +334,14 @@ const styles: Record<string, CSSProperties> = {
   },
   problem: { color: '#f87171', textAlign: 'center', maxWidth: 320 },
   note: { color: '#aab0bb', textAlign: 'center', maxWidth: 320, fontSize: 13 },
+  // 놓여 있을 때: 거의 검은 화면에 흐린 글자만
+  dimRoot: {
+    minHeight: '100dvh', boxSizing: 'border-box', padding: 24, background: '#000', color: '#52525b',
+    font: '14px/1.6 system-ui, sans-serif', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6,
+    userSelect: 'none', WebkitUserSelect: 'none', textAlign: 'center',
+  },
+  dimMain: { fontSize: 16, color: '#71717a' },
+  dimSub: { fontSize: 12, color: '#3f3f46' },
   privacy: { color: '#6b7280', fontSize: 12, textAlign: 'center', maxWidth: 320, marginTop: 'auto' },
   debug: { alignSelf: 'stretch', textAlign: 'left', margin: 0, padding: 8, borderRadius: 8, background: '#0b0c0f', color: '#a3e635', fontSize: 11, whiteSpace: 'pre-wrap' },
 }

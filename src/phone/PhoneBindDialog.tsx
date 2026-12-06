@@ -75,7 +75,7 @@ export function PhoneBindDialog({ code, view, mode, onReady, onCancel, onNewCode
         <div style={{ ...styles.now, color: view === 'nosensor' || view === 'lost' ? '#f87171' : '#facc15' }}>{VIEW_TEXT[view]}</div>
         {mode === 'start' && (
           <div style={styles.hint}>
-            폰 화면은 켜 둔 채로 두세요. 충전기에 꽂아 두면 좋아요. 폰을 들면 5초 뒤부터, 다른 앱으로 가면 바로 휴대폰 사용으로 봐요.
+            폰 화면은 켜 둔 채로 두세요(놓아 두면 폰 화면이 어두워져요). 폰을 들면 5초 뒤부터, 다른 앱으로 가면 바로 휴대폰 사용으로 봐요.
             폰에서 이 주소를 홈 화면에 추가해 두면 다음부터는 QR 을 찍지 않아도 돼요.
           </div>
         )}
