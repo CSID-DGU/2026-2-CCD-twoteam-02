@@ -5,7 +5,7 @@
 import { cameraOffNow } from './timetableLogic'
 import { applyRules } from '../space/rulesLogic'
 import type { BranchRules } from '../space/rulesLogic'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, RefObject } from 'react'
 import { useTracking } from '../tracking/useTracking'
 import type { FaceState } from '../tracking/useTracking'
@@ -27,6 +27,10 @@ import type { StudyCondition } from './condition'
 import { useCameraConsent } from '../tracking/useCameraConsent'
 import { CameraConsent, CameraLater, CameraTrouble } from '../tracking/CameraGate'
 import { usePowerSave } from './powerSaveSetting'
+import { usePhoneBinding } from '../phone/usePhoneBinding'
+import { PhoneBindDialog } from '../phone/PhoneBindDialog'
+import { makeCode } from '../phone/phoneLogic'
+import type { PcMessage } from '../phone/phoneLink'
 
 // 다른 참여자에게 보낼 내 트래킹 결과. 지점 화면이 읽어 고개·눈·팔을 보냅니다.
 export type MyTracking = { face: RefObject<FaceState>; arms: RefObject<UserArms> }
@@ -58,6 +62,30 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
   const [paused, setPaused] = useState(false)
   // 공부 세션이 도는 동안 "공부 중"으로 표시합니다. 귓속말 방해금지가 자동으로 켜지고, 친구에게도 공부 중으로 보입니다. (#49)
   useStudyingFlag(choice !== null)
+  // 폰 묶기 (#658): 묶기를 고르면 일회용 코드를 만들어 QR 로 폰을 잇습니다. 자리에 있는 동안은 같은 코드를 써서
+  // 과목을 바꿔도 다시 찍지 않습니다. 묶기를 안 고르거나 일어나면 끊습니다.
+  const [phoneCode, setPhoneCode] = useState<string | null>(null)
+  const [binding, setBinding] = useState(false) // 공부 시작 전 QR 창 (폰이 놓일 때까지)
+  const phoneInfo = useRef<PcMessage>({ subject: null, status: null }) // 폰 화면에 보여 줄 과목·상태
+  const boundPhone = usePhoneBinding(phoneCode, phoneInfo)
+  useEffect(() => {
+    phoneInfo.current = { ...phoneInfo.current, subject: choice?.subject.name ?? null }
+  }, [choice])
+  // 내 상태를 다른 참여자에게 알리면서 폰 화면에도 보냅니다.
+  const reportStatus = useCallback(
+    (status: PresenceStatus) => {
+      phoneInfo.current = { ...phoneInfo.current, status }
+      onStatus(status)
+    },
+    [onStatus],
+  )
+  // 공부 중 폰 연결이 끊기면 구석에 QR 을 다시 띄웁니다. [닫기]를 누르면 다시 연결되기 전까지는 숨깁니다.
+  const [hideReconnect, setHideReconnect] = useState(false)
+  const [seenView, setSeenView] = useState(boundPhone.view)
+  if (boundPhone.view !== seenView) {
+    setSeenView(boundPhone.view)
+    if (boundPhone.view !== 'lost') setHideReconnect(false)
+  }
   // 얼굴·팔을 같은 웹캠 영상으로 한 번에 추적합니다. 휴대폰 감지는 휴대폰·학습기기 사용함이 아닐 때만 켭니다.
   const [calibrating, setCalibrating] = useState(false)
   const [calibrated, setCalibrated] = useState(false) // 보정을 마쳤거나 건너뛰었는지
@@ -71,14 +99,14 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
   // 절전 모드 (#647): 켜 두었으면 공부가 도는 동안(공부 시작 창·자세 맞추기 중이 아닐 때) 3D 를 멈추고 인식을 1초에 한 번으로 줄입니다.
   // 공부 시작 창·자세 맞추기는 내 모습 화면을 보며 해야 해서 그동안은 3D 로 돌아갑니다.
   const powerSaveOn = usePowerSave()
-  const running = choice !== null && sessionId !== null && calibrated && !calibrating && !dialogOpen
+  const running = choice !== null && sessionId !== null && calibrated && !calibrating && !dialogOpen && !binding
   const powerSave = powerSaveOn && running
   useEffect(() => {
     onPowerSave?.(powerSave)
   }, [powerSave, onPowerSave])
   useEffect(() => () => onPowerSave?.(false), [onPowerSave])
   const cameraOff = cameraOffNow({ paused, onBreak: breakTime !== null, studying: choice !== null && calibrated && !calibrating }) || !consentOk
-  const { face, pose, phone, status, message, errorName, retry } = useTracking(videoRef, { phone: choice !== null && !choice.allowDevices, paused: cameraOff, slow: powerSave })
+  const { face, pose, phone, status, message, errorName, retry } = useTracking(videoRef, { phone: choice !== null && !choice.allowDevices && !choice.bindPhone, paused: cameraOff, slow: powerSave })
   const cameraFailed = consentOk && status === 'error' // 웹캠을 못 켬 → 원인별 안내와 [다시 시도]
   const arms = useArmDirections(pose) // 떨림을 걸러낸 팔 방향 (다른 참여자에게 보냄)
   const { subjects, loading, loadError, addSubject, renameSubject, setColor, setArchived, removeSubject } = useSubjects(userId)
@@ -86,19 +114,25 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
   // 보정: 처음 공부를 시작할 때 한 번 하고, 자리에 있는 동안 기준을 유지합니다. (과목을 바꿔도 다시 재지 않음)
   const [baseline, setBaseline] = useState<Baseline | null>(null) // 건너뛰면 null (눈 감음 판정 없음)
 
+  // 폰 묶기 QR 창에서 폰이 놓이면: 창을 닫고, 처음 공부면 자세 맞추기로 넘어갑니다.
+  const phoneReady = useCallback(() => {
+    setBinding(false)
+    if (!calibrated) setCalibrating(true)
+  }, [calibrated])
+
   // 공부 시작 창은 카메라를 켤 수 있을 때만 띄움. 카메라 안내 창은 캐릭터를 얼리지 않아 E 로 일어날 수 있음
   const dialogShown = dialogOpen && consentOk && !cameraFailed
   useEffect(() => {
-    onDialogChange(dialogShown || calibrating)
-  }, [dialogShown, calibrating, onDialogChange])
+    onDialogChange(dialogShown || calibrating || binding)
+  }, [dialogShown, calibrating, binding, onDialogChange])
   useEffect(() => {
     onPausedChange?.(paused)
   }, [paused, onPausedChange])
 
   // 공부를 시작하기 전에는 앉아 있어도 idle(표시등 없음)입니다.
   useEffect(() => {
-    if (!choice || !calibrated) onStatus('idle')
-  }, [choice, calibrated, onStatus])
+    if (!choice || !calibrated) reportStatus('idle')
+  }, [choice, calibrated, reportStatus])
   useEffect(() => {
     onTracking?.({ face, arms })
     return () => onTracking?.(null)
@@ -125,13 +159,13 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
       {/* 앉는 순간부터 카메라 구도를 확인합니다. (공부 시작 전·공부 중 모두) */}
       {!paused && consentOk && !cameraFailed && <CameraGuideNotice pose={pose} />}
 
-      {choice && sessionId && calibrated ? (
+      {choice && sessionId && calibrated && !binding ? (
         // key: 과목을 바꾸면 새 타이머로 다시 시작하고, 이전 타이머는 사라지면서 남은 기록을 저장합니다.
         <StudyRunner
-          key={`${choice.subject.id}-${choice.allowOtherScreen}-${choice.allowDevices}`}
+          key={`${choice.subject.id}-${choice.allowOtherScreen}-${choice.allowDevices}-${choice.bindPhone}`}
           face={face}
           pose={pose}
-          phone={phone}
+          phone={choice.bindPhone ? boundPhone.found : phone}
           baseline={baseline}
           onRecalibrate={() => setCalibrating(true)}
           paused={paused}
@@ -141,7 +175,7 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
           userId={userId}
           sessionId={sessionId}
           condition={condition}
-          onStatus={onStatus}
+          onStatus={reportStatus}
           titleBaseSeconds={titleBaseSeconds}
           onLevelUp={onLevelUp}
           onRunEnd={onRunEnd}
@@ -152,7 +186,7 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
             setDialogOpen(true)
           }}
         />
-      ) : choice && calibrated ? (
+      ) : choice && calibrated && !binding ? (
         <div style={{ ...startButton, background: 'rgba(32,35,42,.9)', color: '#fff' }}>자리 정보를 확인하는 중…</div>
       ) : (
         !dialogOpen && consentOk && !cameraFailed && (
@@ -175,12 +209,41 @@ export function SeatedStudy({ userId, sessionId, condition, onStatus, onDialogCh
           rules={rules}
           suggestReading={suggestReadingSubject(loans.length, subjects)}
           onStart={(c) => {
-            setChoice(applyRules(c, rules)) // 창에서 잠갔더라도 판정에 들어가는 값은 여기서 한 번 더 맞춤
+            const applied = applyRules(c, rules) // 창에서 잠갔더라도 판정에 들어가는 값은 여기서 한 번 더 맞춤
+            const next = { ...applied, bindPhone: applied.allowDevices ? false : c.bindPhone } // 휴대폰 사용함이 고정이면 묶지 않음
+            setChoice(next)
             setDialogOpen(false)
+            if (next.bindPhone) {
+              // 이미 묶어 둔 폰이 놓여 있으면(과목만 바꿈) 바로 이어 가고, 아니면 QR 창을 띄웁니다.
+              setPhoneCode((code) => code ?? makeCode((bytes) => crypto.getRandomValues(bytes)))
+              if (boundPhone.view !== 'placed') {
+                setBinding(true)
+                return
+              }
+            } else {
+              setPhoneCode(null)
+            }
             if (!calibrated) setCalibrating(true)
           }}
           onCancel={() => setDialogOpen(false)}
         />
+      )}
+
+      {binding && phoneCode && (
+        <PhoneBindDialog
+          code={phoneCode}
+          view={boundPhone.view}
+          mode="start"
+          onReady={phoneReady}
+          onCancel={() => {
+            setBinding(false)
+            setChoice(null)
+            setDialogOpen(true)
+          }}
+        />
+      )}
+      {choice?.bindPhone && !binding && phoneCode && boundPhone.view === 'lost' && !hideReconnect && (
+        <PhoneBindDialog code={phoneCode} view={boundPhone.view} mode="reconnect" onCancel={() => setHideReconnect(true)} />
       )}
 
       {calibrating && (

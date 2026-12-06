@@ -12,12 +12,15 @@ export const MIN_CHUNK_MS = 1000; // 이보다 짧은 조각은 저장하지 않
 //   learning_device: ⓑ 휴대폰·학습기기 사용함 (휴대폰 판정 끔)
 export const OTHER_SCREEN = 'other_screen'
 export const LEARNING_DEVICE = 'learning_device'
+//   phone_bind: 폰 묶기 (#658). 휴대폰을 웹캠 대신 폰의 움직임 센서로 봄. 기록을 나눠 볼 때 씀
+export const PHONE_BIND = 'phone_bind'
 
 export type Allowed = { allowOtherScreen: boolean; allowDevices: boolean }
 
-export const devicesOf = (choice: Allowed): string[] => [
+export const devicesOf = (choice: Allowed & { bindPhone?: boolean }): string[] => [
   ...(choice.allowOtherScreen ? [OTHER_SCREEN] : []),
   ...(choice.allowDevices ? [LEARNING_DEVICE] : []),
+  ...(choice.bindPhone ? [PHONE_BIND] : []),
 ]
 
 // 저장된 devices 를 두 허용으로 되돌립니다.
