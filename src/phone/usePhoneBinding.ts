@@ -32,8 +32,13 @@ export function usePhoneBinding(code: string | null, info: RefObject<PcMessage>)
     // 다른 탭에 가 있어도 판정이 늦어지지 않게 워커 신호를 씁니다(useFocusState 와 같음).
     const stopCheck = workerInterval(CHECK_MS, check)
     const stopSend = workerInterval(LINK.HEARTBEAT_MS, () => link.send(info.current))
+    // 창을 닫거나 새로 고칠 때는 아래 정리가 돌지 않아, 페이지가 사라지기 직전에 "끝냄"을 보냅니다(sendOnLeave).
+    // 그래도 못 가면(브라우저가 갑자기 꺼짐 등) 폰은 PC 신호가 PC_GONE_MS 동안 없을 때 스스로 멈춥니다.
+    const onLeave = () => link.sendOnLeave({ subject: null, status: null, ended: true })
+    window.addEventListener('pagehide', onLeave)
     const box = found.current
     return () => {
+      window.removeEventListener('pagehide', onLeave)
       stopCheck()
       stopSend()
       link.send({ subject: null, status: null, ended: true })

@@ -13,6 +13,7 @@
 // 검은 화면에도 PC 의 지금 상태(공부 중·자리 이탈 등)를 표시등 색으로 흐리게 보여 줍니다.
 // PC 에서 공부를 멈추면(중지·쉬는 시간) 검은 화면을 풀고 "중지 중"을 크게 보여 줍니다. 그동안은 폰을 써도 공부 시간에 영향이 없습니다.
 // PC 가 묶기를 끝내면(일어남·묶기 끔·새 QR) 센서와 화면 켜 두기를 멈추고 [시작하기] 전으로 돌아갑니다.
+// PC 창을 닫거나 새로 고쳐 "끝냄"이 못 오면, PC 신호가 PC_GONE_MS 동안 없을 때 같은 방식으로 멈춥니다.
 // 그 뒤에도 방에는 남아 "준비" 상태를 보내므로, PC 가 같은 코드로 다시 묶으면 PC 화면이 [시작하기]를 누르라고 안내합니다.
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
@@ -108,6 +109,7 @@ export function PhonePage() {
     // 화면 갱신: ref 에 있는 값을 화면 상태로 옮깁니다.
     const tick = window.setInterval(() => {
       const now = Date.now()
+      if (startedRef.current && pc.current.at > 0 && now - pc.current.at >= LINK.PC_GONE_MS) stopSensing()
       setSnap({ phase: phaseNow(), motion: motion.current, sensor: sensor.current, pc: pc.current.message, pcLost: pc.current.at > 0 && now - pc.current.at >= LINK.LOST_MS, now })
     }, TICK_MS)
     return () => {
@@ -224,7 +226,7 @@ export function PhonePage() {
 
   const { phase, motion: m, pc: pcInfo, pcLost } = snap
   const settleLeft = started && m.stillSince !== null && phase !== 'placed' ? Math.max(0, sense.SETTLE_MS - (snap.now - m.stillSince)) : null
-  const ended = !started && pcInfo?.ended === true
+  const ended = !started && (pcInfo?.ended === true || pcLost) // PC 가 끝냈거나 사라져 감지를 멈춤
   const live = pcInfo !== null && !pcInfo.ended && !pcLost // PC 가 지금 보내고 있는 상태
   const halt = live ? (pcInfo.halt ?? null) : null // PC 에서 공부를 멈춤 (중지·쉬는 시간)
   const big = ended ? ENDED : halt ? HALT[halt] : BIG[phase]
@@ -249,7 +251,7 @@ export function PhonePage() {
     return (
       <div style={styles.dimRoot}>
         <div style={{ ...styles.dimMain, ...(pcText && pcLight ? { color: LIGHT_COLOR[pcLight] } : null) }}>
-          {pcText ? `● ${pcText}` : '놓여 있어요'}
+          {pcLost ? 'PC 와 연결이 끊겼어요' : pcText ? `● ${pcText}` : '놓여 있어요'}
           {live && pcInfo.subject ? ` · ${pcInfo.subject}` : ''}
         </div>
         <div style={styles.dimSub}>{pcText ? '폰 놓여 있음 · ' : ''}들거나 만지면 다시 밝아져요</div>
@@ -304,7 +306,7 @@ export function PhonePage() {
 }
 
 // PC 가 묶기를 끝내 감지를 멈췄을 때
-const ENDED = { color: '#374151', text: '멈춤', help: 'PC 에서 묶기를 끝내 감지를 멈췄어요. 다시 묶을 때 [시작하기]를 눌러 주세요.' }
+const ENDED = { color: '#374151', text: '멈춤', help: 'PC 에서 묶기를 끝냈거나 PC 와 연결이 끊겨 감지를 멈췄어요. 다시 묶을 때 [시작하기]를 눌러 주세요.' }
 
 // PC 에서 공부를 멈췄을 때 (가운데 동그라미를 이것으로 바꿈)
 const HALT_HELP = '지금은 폰을 써도 공부 시간에 영향이 없어요. 다시 시작하기 전에 내려놓아 주세요.'

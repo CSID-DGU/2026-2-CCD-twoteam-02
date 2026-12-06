@@ -29,6 +29,14 @@ export function openPhoneLink<S extends Side>(code: string, side: S, onMessage: 
   })
   return {
     send: (message: Outgoing<S>) => void ch.send({ type: 'broadcast', event: mine, payload: message }),
+    // 페이지가 사라지는 순간(창 닫기·새로 고침)에 보낼 때. 웹소켓은 그 순간 먼저 끊겨 못 갈 때가 많아,
+    // Supabase 실시간의 REST 방송 주소로 keepalive 요청을 보냅니다(페이지가 닫혀도 브라우저가 끝까지 보냄).
+    sendOnLeave: (message: Outgoing<S>) => {
+      const headers: Record<string, string> = { apikey: ch.socket.apiKey ?? '', 'Content-Type': 'application/json' }
+      if (ch.socket.accessTokenValue) headers.Authorization = `Bearer ${ch.socket.accessTokenValue}`
+      const body = JSON.stringify({ messages: [{ topic: ch.subTopic, event: mine, payload: message, private: false }] })
+      void fetch(ch.broadcastEndpointURL, { method: 'POST', keepalive: true, headers, body }).catch(() => {})
+    },
     close: () => void supabase.removeChannel(ch),
   }
 }
